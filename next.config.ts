@@ -11,6 +11,10 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // Lets a second development server run from the same folder (NEXT_DIST_DIR=.next-test).
   distDir: process.env.NEXT_DIST_DIR || ".next",
+  // Pin the project root so a package-lock.json in a parent folder (e.g. the Plesk
+  // vhost home directory) is not mistaken for the workspace root.
+  outputFileTracingRoot: process.cwd(),
+  turbopack: { root: process.cwd() },
   // Native / server-only packages that must not be bundled.
   serverExternalPackages: ["mysql2", "nodemailer"],
   experimental: {
