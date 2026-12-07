@@ -35,6 +35,8 @@ export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   icons: { icon: "/icon.svg" },
+  // Keeps the whole site out of search engines, together with X-Robots-Tag in next.config.ts.
+  robots: { index: false, follow: false },
 };
 
 /** Default theme and the visitor's language (the installer runs before there is a database). */
