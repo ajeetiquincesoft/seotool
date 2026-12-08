@@ -32,15 +32,27 @@ function toHtml(text: string, settings: Settings): string {
 </div></body></html>`;
 }
 
+/** The standard ports fix the TLS mode (465 = SSL, 587/25 = STARTTLS); the switch only decides for other ports. */
+function isSslPort(port: number, setting: boolean): boolean {
+  if (port === 465) return true;
+  if (port === 587 || port === 25) return false;
+  return setting;
+}
+
 /** Send an email using the SMTP settings from Admin → Email. Throws when sending fails. */
 export async function sendMail(message: MailMessage): Promise<void> {
   const settings = await getSettings();
   if (!mailConfigured(settings)) throw new Error("Email is not configured. Set up SMTP in Admin → Settings → Email.");
   const nodemailer = await import("nodemailer");
+  const port = Number(settings.smtp_port) || 587;
   const transport = nodemailer.createTransport({
     host: settings.smtp_host,
-    port: Number(settings.smtp_port) || 587,
-    secure: settings.smtp_secure,
+    port,
+    secure: isSslPort(port, settings.smtp_secure),
+    // Report a blocked port or wrong host quickly instead of hanging for minutes.
+    connectionTimeout: 15_000,
+    greetingTimeout: 15_000,
+    socketTimeout: 30_000,
     auth: settings.smtp_user ? { user: settings.smtp_user, pass: settings.smtp_pass } : undefined,
   });
   await transport.sendMail({

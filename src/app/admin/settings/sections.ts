@@ -181,7 +181,7 @@ export const SETTING_SECTIONS: SettingSection[] = [
       { key: "mail_enabled", label: "Send emails", type: "switch" },
       { key: "smtp_host", label: "SMTP host", type: "text", placeholder: "smtp.example.com" },
       { key: "smtp_port", label: "SMTP port", type: "number", hint: "Usually 587 (STARTTLS) or 465 (SSL)." },
-      { key: "smtp_secure", label: "Use SSL (port 465)", type: "switch" },
+      { key: "smtp_secure", label: "Use SSL", type: "switch", hint: "Only used for non-standard ports. 465 always uses SSL; 587 and 25 use STARTTLS." },
       { key: "smtp_user", label: "Username", type: "text" },
       { key: "smtp_pass", label: "Password", type: "password" },
       { key: "mail_from_name", label: "Sender name", type: "text" },
