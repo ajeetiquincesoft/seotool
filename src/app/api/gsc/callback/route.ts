@@ -1,4 +1,4 @@
-import { after, NextResponse, type NextRequest } from "next/server";
+import { after, type NextRequest } from "next/server";
 import { getCurrentUser } from "@/lib/auth/session";
 import { listConnectionSites, saveConnection } from "@/lib/gsc/connections";
 import { accountEmail, exchangeCode, GoogleApiError, GSC_SCOPE } from "@/lib/gsc/google";
@@ -6,6 +6,7 @@ import { STATE_COOKIE, verifyState } from "@/lib/gsc/oauth";
 import { assignProperty, importFirstWindow, propertyKind, propertyMatchesDomain } from "@/lib/gsc/properties";
 import { getEntitlements } from "@/lib/plans";
 import { getOwnedProject } from "@/lib/projects";
+import { redirectTo } from "@/lib/redirect";
 import { getSettings } from "@/lib/settings";
 import { absoluteUrl } from "@/lib/site";
 
@@ -21,11 +22,11 @@ export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams;
   const state = params.get("state") ?? "";
   const user = await getCurrentUser();
-  if (!user) return NextResponse.redirect(new URL("/login?next=/dashboard", request.url));
+  if (!user) return redirectTo("/login?next=/dashboard");
   const verified = await verifyState(state, request.cookies.get(STATE_COOKIE)?.value, user.id);
   const project = verified ? await getOwnedProject(verified.projectId, user.id) : undefined;
   const target = (query: string) => {
-    const res = NextResponse.redirect(new URL(project ? `/dashboard/projects/${project.id}/gsc?${query}` : `/dashboard?gsc=${query}`, request.url));
+    const res = redirectTo(project ? `/dashboard/projects/${project.id}/gsc?${query}` : `/dashboard?gsc=${query}`);
     res.cookies.set(STATE_COOKIE, "", { path: "/api/gsc", maxAge: 0 });
     res.headers.set("Cache-Control", "no-store");
     return res;

@@ -6,6 +6,7 @@ import { createState, STATE_COOKIE, STATE_TTL_MS } from "@/lib/gsc/oauth";
 import { getEntitlements } from "@/lib/plans";
 import { getOwnedProject } from "@/lib/projects";
 import { rateLimit } from "@/lib/rate-limit";
+import { redirectTo } from "@/lib/redirect";
 import { getSettings } from "@/lib/settings";
 import { absoluteUrl } from "@/lib/site";
 
@@ -21,10 +22,10 @@ export async function GET(request: NextRequest) {
   const user = await getCurrentUser();
   const projectParam = request.nextUrl.searchParams.get("project") ?? "";
   const projectId = /^\d{1,10}$/.test(projectParam) ? Number(projectParam) : NaN;
-  if (!user) return NextResponse.redirect(new URL(`/login?next=${encodeURIComponent(`/dashboard/projects/${projectParam}/gsc`)}`, request.url));
+  if (!user) return redirectTo(`/login?next=${encodeURIComponent(`/dashboard/projects/${projectParam}/gsc`)}`);
   const project = await getOwnedProject(projectId, user.id);
-  if (!project) return NextResponse.redirect(new URL("/dashboard", request.url));
-  const back = (error: string) => NextResponse.redirect(new URL(`/dashboard/projects/${project.id}/gsc?error=${error}`, request.url));
+  if (!project) return redirectTo("/dashboard");
+  const back = (error: string) => redirectTo(`/dashboard/projects/${project.id}/gsc?error=${error}`);
   if (isDemoMode()) return back("demo");
   if (!(await getEntitlements(user)).allowGsc) return back("plan");
   if (!(await getGoogleCredentials())) return back("config");
