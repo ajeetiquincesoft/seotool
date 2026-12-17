@@ -5,7 +5,8 @@ import { guardDashboard } from "@/lib/dashboard";
 import { getT } from "@/lib/i18n/server";
 import { plural } from "@/lib/i18n/messages";
 import { addKeywords, deleteKeywords, getProjectKeyword, setKeywordsStatus, updateKeywords } from "@/lib/keywords";
-import { getOwnedProject } from "@/lib/projects";
+import { getEntitlementsForUserId } from "@/lib/plans";
+import { getAccessibleProject } from "@/lib/projects";
 import { rateLimit } from "@/lib/rate-limit";
 import { keywordsFromCsv } from "@/lib/rank/csv";
 import { CHECK_NOW_MAX, checkKeywordsNow, takeManualChecks } from "@/lib/rank/service";
@@ -27,7 +28,7 @@ export async function addKeywordsAction(_prev: FormState, formData: FormData): P
   const guard = await guardDashboard();
   if (!guard.ok) return { error: guard.error };
   const t = await getT();
-  const project = await getOwnedProject(idOf(formData.get("project_id")), guard.user.id);
+  const project = await getAccessibleProject(idOf(formData.get("project_id")), guard.user);
   if (!project) return { error: t("dash.projects.err.notFound") };
   if (!rateLimit(`sz-kw-add:${guard.user.id}`, 30, 10 * 60_000)) return { error: t("rank.err.rate") };
 
@@ -65,7 +66,7 @@ export async function addKeywordsAction(_prev: FormState, formData: FormData): P
   }
   if (!inputs.length) return { error: t("rank.err.noKeywords") };
 
-  const result = await addKeywords(project, guard.entitlements, inputs);
+  const result = await addKeywords(project, await getEntitlementsForUserId(project.userId), inputs);
   const parts = [plural(t, "rank.addedCount", result.added)];
   if (result.duplicates) parts.push(plural(t, "rank.duplicatesCount", result.duplicates));
   if (result.invalid) parts.push(plural(t, "rank.invalidCount", result.invalid));
@@ -83,7 +84,7 @@ export async function bulkKeywordsAction(_prev: FormState, formData: FormData): 
   const guard = await guardDashboard();
   if (!guard.ok) return { error: guard.error };
   const t = await getT();
-  const project = await getOwnedProject(idOf(formData.get("project_id")), guard.user.id);
+  const project = await getAccessibleProject(idOf(formData.get("project_id")), guard.user);
   if (!project) return { error: t("dash.projects.err.notFound") };
   const op = str(formData.get("op")) as Op;
   if (!OPS.includes(op)) return { error: t("rank.err.op") };
@@ -97,7 +98,7 @@ export async function bulkKeywordsAction(_prev: FormState, formData: FormData): 
       const allowed = takeManualChecks(guard.user.id, guard.entitlements, selected.length);
       if (!allowed.ok) return { error: allowed.reason === "rate" ? t("rank.err.checkRate") : t("rank.err.checkDaily", { n: allowed.cap }) };
       const owned = (await Promise.all(selected.map((id) => getProjectKeyword(project.id, id)))).filter((k) => k !== undefined).map((k) => k.id);
-      const result = await checkKeywordsNow(owned, { userId: guard.user.id });
+      const result = await checkKeywordsNow(owned, { userId: project.userId });
       if (result.error === "no_provider") return { error: t("rank.err.noProvider") };
       if (result.error === "paused") return { error: t("rank.err.paused") };
       if (result.stopped) return { error: t("rank.err.providerProblem") };
@@ -128,7 +129,7 @@ export async function updateKeywordAction(_prev: FormState, formData: FormData):
   const guard = await guardDashboard();
   if (!guard.ok) return { error: guard.error };
   const t = await getT();
-  const project = await getOwnedProject(idOf(formData.get("project_id")), guard.user.id);
+  const project = await getAccessibleProject(idOf(formData.get("project_id")), guard.user);
   if (!project) return { error: t("dash.projects.err.notFound") };
   const keyword = await getProjectKeyword(project.id, idOf(formData.get("keyword_id")));
   if (!keyword) return { error: t("rank.err.keywordNotFound") };

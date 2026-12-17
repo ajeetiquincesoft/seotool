@@ -4,7 +4,7 @@ import { getCurrentUser, requireUser, type SessionUser } from "./auth/session";
 import { isDemoMode } from "./config";
 import { notFound } from "next/navigation";
 import { getEntitlements, type Entitlements } from "./plans";
-import { getOwnedProject, type ProjectRecord } from "./projects";
+import { getAccessibleProject, type ProjectRecord } from "./projects";
 
 /** For dashboard pages: the signed-in user (redirects to the login page otherwise). */
 export async function requireDashboardUser(): Promise<SessionUser> {
@@ -26,12 +26,12 @@ export async function guardDashboard(options: { allowInDemo?: boolean } = {}): P
 
 /**
  * For pages under /dashboard/projects/[id]: the signed-in user and their project (404 for
- * invalid ids and other users' projects).
+ * invalid ids and, unless they are an administrator, other users' projects).
  */
 export async function requireProject(id: string | number): Promise<{ user: SessionUser; project: ProjectRecord }> {
   const user = await requireDashboardUser();
   const projectId = typeof id === "number" ? id : /^\d{1,10}$/.test(id) ? Number(id) : NaN;
-  const project = await getOwnedProject(projectId, user.id);
+  const project = await getAccessibleProject(projectId, user);
   if (!project) notFound();
   return { user, project };
 }

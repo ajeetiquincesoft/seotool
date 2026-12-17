@@ -4,7 +4,7 @@ import { isDemoMode } from "@/lib/config";
 import { buildAuthUrl, getGoogleCredentials } from "@/lib/gsc/google";
 import { createState, STATE_COOKIE, STATE_TTL_MS } from "@/lib/gsc/oauth";
 import { getEntitlements } from "@/lib/plans";
-import { getOwnedProject } from "@/lib/projects";
+import { getAccessibleProject } from "@/lib/projects";
 import { rateLimit } from "@/lib/rate-limit";
 import { redirectTo } from "@/lib/redirect";
 import { getSettings } from "@/lib/settings";
@@ -23,7 +23,7 @@ export async function GET(request: NextRequest) {
   const projectParam = request.nextUrl.searchParams.get("project") ?? "";
   const projectId = /^\d{1,10}$/.test(projectParam) ? Number(projectParam) : NaN;
   if (!user) return redirectTo(`/login?next=${encodeURIComponent(`/dashboard/projects/${projectParam}/gsc`)}`);
-  const project = await getOwnedProject(projectId, user.id);
+  const project = await getAccessibleProject(projectId, user);
   if (!project) return redirectTo("/dashboard");
   const back = (error: string) => redirectTo(`/dashboard/projects/${project.id}/gsc?error=${error}`);
   if (isDemoMode()) return back("demo");

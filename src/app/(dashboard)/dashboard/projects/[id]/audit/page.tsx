@@ -17,7 +17,7 @@ import { formatDateTime } from "@/lib/dash-format";
 import { requireProject } from "@/lib/dashboard";
 import { getLocale, getT } from "@/lib/i18n/server";
 import { plural, type Translator } from "@/lib/i18n/messages";
-import { getEntitlements } from "@/lib/plans";
+import { getEntitlementsForUserId } from "@/lib/plans";
 import { getUsage } from "@/lib/usage";
 import { cn } from "@/lib/utils";
 import { effectivePageLimit } from "@/seo/normalize";
@@ -83,10 +83,10 @@ export default async function AuditPage({ params, searchParams }: Props) {
   const { id } = await params;
   const query = await searchParams;
   const [ctx, t, locale] = await Promise.all([loadAuditContext(id, query.audit), getT(), getLocale()]);
-  const { project, running, selected, audits, user } = ctx;
+  const { project, running, selected, audits } = ctx;
   const lc = locale.code;
   const base = auditBase(project.id);
-  const [entitlements, usage] = await Promise.all([getEntitlements(user), getUsage(user.id)]);
+  const [entitlements, usage] = await Promise.all([getEntitlementsForUserId(project.userId), getUsage(project.userId)]);
   const pageLimit = effectivePageLimit(project.settings.auditPageLimit, entitlements.maxAuditPages);
   const limitHint =
     entitlements.maxAuditsMonthly > 0

@@ -5,7 +5,7 @@ import { accountEmail, exchangeCode, GoogleApiError, GSC_SCOPE } from "@/lib/gsc
 import { STATE_COOKIE, verifyState } from "@/lib/gsc/oauth";
 import { assignProperty, importFirstWindow, propertyKind, propertyMatchesDomain } from "@/lib/gsc/properties";
 import { getEntitlements } from "@/lib/plans";
-import { getOwnedProject } from "@/lib/projects";
+import { getAccessibleProject } from "@/lib/projects";
 import { redirectTo } from "@/lib/redirect";
 import { getSettings } from "@/lib/settings";
 import { absoluteUrl } from "@/lib/site";
@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
   const user = await getCurrentUser();
   if (!user) return redirectTo("/login?next=/dashboard");
   const verified = await verifyState(state, request.cookies.get(STATE_COOKIE)?.value, user.id);
-  const project = verified ? await getOwnedProject(verified.projectId, user.id) : undefined;
+  const project = verified ? await getAccessibleProject(verified.projectId, user) : undefined;
   const target = (query: string) => {
     const res = redirectTo(project ? `/dashboard/projects/${project.id}/gsc?${query}` : `/dashboard?gsc=${query}`);
     res.cookies.set(STATE_COOKIE, "", { path: "/api/gsc", maxAge: 0 });

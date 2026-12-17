@@ -7,7 +7,8 @@ import { readImportState, runImportStep, writeImportState } from "@/lib/gsc/impo
 import { assignProperty, importFirstWindow, unassignProperty } from "@/lib/gsc/properties";
 import { getT } from "@/lib/i18n/server";
 import { addKeywords } from "@/lib/keywords";
-import { getOwnedProject } from "@/lib/projects";
+import { getEntitlementsForUserId } from "@/lib/plans";
+import { getAccessibleProject } from "@/lib/projects";
 import { rateLimit } from "@/lib/rate-limit";
 import { normalizeKeyword } from "@/seo/normalize";
 import type { FormState } from "../types";
@@ -19,7 +20,7 @@ export async function assignPropertyAction(_prev: FormState, formData: FormData)
   if (!guard.ok) return { error: guard.error };
   const t = await getT();
   if (!guard.entitlements.allowGsc) return { error: t("gsc.err.plan") };
-  const project = await getOwnedProject(idOf(formData.get("project_id")), guard.user.id);
+  const project = await getAccessibleProject(idOf(formData.get("project_id")), guard.user);
   if (!project) return { error: t("dash.projects.err.notFound") };
   // "<connection id>|<property>" from the picker.
   const [connText, ...rest] = str(formData.get("property")).split("|");
@@ -43,7 +44,7 @@ export async function unassignPropertyAction(_prev: FormState, formData: FormDat
   const guard = await guardDashboard();
   if (!guard.ok) return { error: guard.error };
   const t = await getT();
-  const project = await getOwnedProject(idOf(formData.get("project_id")), guard.user.id);
+  const project = await getAccessibleProject(idOf(formData.get("project_id")), guard.user);
   if (!project) return { error: t("dash.projects.err.notFound") };
   await unassignProperty(project.id);
   return { success: t("gsc.unassigned") };
@@ -65,7 +66,7 @@ export async function importNowAction(_prev: FormState, formData: FormData): Pro
   const guard = await guardDashboard();
   if (!guard.ok) return { error: guard.error };
   const t = await getT();
-  const project = await getOwnedProject(idOf(formData.get("project_id")), guard.user.id);
+  const project = await getAccessibleProject(idOf(formData.get("project_id")), guard.user);
   if (!project?.gscProperty || !project.gscConnectionId) return { error: t("dash.projects.err.notFound") };
   if (!guard.entitlements.allowGsc) return { error: t("gsc.err.plan") };
   if (!rateLimit(`gsc-import-now:${project.id}`, 6, 10 * 60_000)) return { error: t("gsc.err.rate") };
@@ -82,11 +83,11 @@ export async function trackQueryAction(_prev: FormState, formData: FormData): Pr
   const guard = await guardDashboard();
   if (!guard.ok) return { error: guard.error };
   const t = await getT();
-  const project = await getOwnedProject(idOf(formData.get("project_id")), guard.user.id);
+  const project = await getAccessibleProject(idOf(formData.get("project_id")), guard.user);
   if (!project) return { error: t("dash.projects.err.notFound") };
   const phrase = normalizeKeyword(str(formData.get("query")));
   if (!phrase) return { error: t("gsc.err.query") };
-  const result = await addKeywords(project, guard.entitlements, [{ phrase }]);
+  const result = await addKeywords(project, await getEntitlementsForUserId(project.userId), [{ phrase }]);
   if (result.added) return { success: t("gsc.tracked", { phrase }) };
   if (result.overLimit) return { error: t("gsc.err.keywordLimit") };
   return { success: t("gsc.alreadyTracked") };

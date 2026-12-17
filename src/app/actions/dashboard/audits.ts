@@ -5,7 +5,7 @@ import { cancelAudit, getAuditStatus, startAudit, type StartAuditError } from "@
 import { guardDashboard } from "@/lib/dashboard";
 import { getT } from "@/lib/i18n/server";
 import type { MessageKey } from "@/lib/i18n/messages";
-import { getOwnedProject } from "@/lib/projects";
+import { getAccessibleProject } from "@/lib/projects";
 import { rateLimit } from "@/lib/rate-limit";
 import type { AuditStatus } from "@/seo/types";
 import type { FormState } from "../types";
@@ -24,7 +24,7 @@ export async function startAuditAction(_prev: FormState, formData: FormData): Pr
   if (!guard.ok) return { error: guard.error };
   const t = await getT();
   if (!rateLimit(`sz-audit-start:${guard.user.id}`, 10, 60 * 60_000)) return { error: t("audit.err.rate") };
-  const project = await getOwnedProject(idOf(formData.get("project_id")), guard.user.id);
+  const project = await getAccessibleProject(idOf(formData.get("project_id")), guard.user);
   if (!project) return { error: t("dash.projects.err.notFound") };
   const result = await startAudit(project.id, "manual");
   if (!result.ok) return { error: t(START_ERRORS[result.error]) };
@@ -36,7 +36,7 @@ export async function cancelAuditAction(_prev: FormState, formData: FormData): P
   const guard = await guardDashboard();
   if (!guard.ok) return { error: guard.error };
   const t = await getT();
-  const project = await getOwnedProject(idOf(formData.get("project_id")), guard.user.id);
+  const project = await getAccessibleProject(idOf(formData.get("project_id")), guard.user);
   const status = project ? await getAuditStatus(idOf(formData.get("audit_id"))) : null;
   if (!project || !status || status.projectId !== project.id) return { error: t("audit.err.notFound") };
   await cancelAudit(status.id);
@@ -59,7 +59,7 @@ export interface AuditPoll {
 export async function pollAuditAction(projectId: number, auditId: number): Promise<AuditPoll | null> {
   const guard = await guardDashboard({ allowInDemo: true });
   if (!guard.ok) return null;
-  const project = await getOwnedProject(Number(projectId), guard.user.id);
+  const project = await getAccessibleProject(Number(projectId), guard.user);
   let status = project ? await getAuditStatus(Number(auditId)) : null;
   if (!project || !status || status.projectId !== project.id) return null;
   const active = status.status === "queued" || status.status === "crawling" || status.status === "analyzing";

@@ -13,7 +13,7 @@ import { requireProject } from "@/lib/dashboard";
 import { formatNumber } from "@/lib/dash-format";
 import { getConnection } from "@/lib/gsc/connections";
 import { getLocale, getT } from "@/lib/i18n/server";
-import { getEntitlements } from "@/lib/plans";
+import { getEntitlementsForUserId } from "@/lib/plans";
 import { baseUrl } from "@/lib/request";
 import { uploadUrl } from "@/lib/site";
 import { countryOptions, languageOptions } from "@/seo/format";
@@ -30,8 +30,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 /** Project settings: one form per section, each validated with normalizeProjectSettings() on save. */
 export default async function ProjectSettingsPage({ params }: Props) {
   const { id } = await params;
-  const [{ user, project }, t, locale, origin] = await Promise.all([requireProject(id), getT(), getLocale(), baseUrl()]);
-  const [ent, channels, connection] = await Promise.all([getEntitlements(user), getUserChannels(user.id), project.gscConnectionId ? getConnection(project.gscConnectionId) : Promise.resolve(undefined)]);
+  const [{ project }, t, locale, origin] = await Promise.all([requireProject(id), getT(), getLocale(), baseUrl()]);
+  const [ent, channels, connection] = await Promise.all([getEntitlementsForUserId(project.userId), getUserChannels(project.userId), project.gscConnectionId ? getConnection(project.gscConnectionId) : Promise.resolve(undefined)]);
   const s = project.settings;
   const lc = locale.code;
   const shareUrl = project.shareToken ? `${origin}/r/${project.shareToken}` : null;

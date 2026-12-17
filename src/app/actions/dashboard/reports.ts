@@ -3,7 +3,7 @@
 import { guardDashboard } from "@/lib/dashboard";
 import { getT } from "@/lib/i18n/server";
 import { mailConfigured } from "@/lib/mail";
-import { getOwnedProject, setShareToken } from "@/lib/projects";
+import { getAccessibleProject, setShareToken } from "@/lib/projects";
 import { rateLimit } from "@/lib/rate-limit";
 import { sendReportEmail } from "@/lib/reports/email";
 import { createSchedule, deleteSchedule, getProjectSchedule, listSchedules, MAX_RECIPIENTS, MAX_SCHEDULES, updateSchedule } from "@/lib/reports/schedules";
@@ -27,7 +27,7 @@ export async function addScheduleAction(_prev: FormState, formData: FormData): P
   const guard = await guardDashboard();
   if (!guard.ok) return { error: guard.error };
   const t = await getT();
-  const project = await getOwnedProject(idOf(formData.get("project_id")), guard.user.id);
+  const project = await getAccessibleProject(idOf(formData.get("project_id")), guard.user);
   if (!project) return { error: t("dash.projects.err.notFound") };
   const frequency = str(formData.get("frequency")) === "monthly" ? "monthly" : "weekly";
   const { list, invalid } = parseRecipients(formData.get("recipients"));
@@ -44,7 +44,7 @@ export async function toggleScheduleAction(_prev: FormState, formData: FormData)
   const guard = await guardDashboard();
   if (!guard.ok) return { error: guard.error };
   const t = await getT();
-  const project = await getOwnedProject(idOf(formData.get("project_id")), guard.user.id);
+  const project = await getAccessibleProject(idOf(formData.get("project_id")), guard.user);
   const schedule = project ? await getProjectSchedule(project.id, idOf(formData.get("schedule_id"))) : undefined;
   if (!schedule) return { error: t("rep.sched.err.notFound") };
   await updateSchedule(schedule.id, { isActive: !schedule.isActive });
@@ -55,7 +55,7 @@ export async function deleteScheduleAction(_prev: FormState, formData: FormData)
   const guard = await guardDashboard();
   if (!guard.ok) return { error: guard.error };
   const t = await getT();
-  const project = await getOwnedProject(idOf(formData.get("project_id")), guard.user.id);
+  const project = await getAccessibleProject(idOf(formData.get("project_id")), guard.user);
   const schedule = project ? await getProjectSchedule(project.id, idOf(formData.get("schedule_id"))) : undefined;
   if (!schedule) return { error: t("rep.sched.err.notFound") };
   await deleteSchedule(schedule.id);
@@ -67,7 +67,7 @@ export async function sendReportNowAction(_prev: FormState, formData: FormData):
   const guard = await guardDashboard();
   if (!guard.ok) return { error: guard.error };
   const t = await getT();
-  const project = await getOwnedProject(idOf(formData.get("project_id")), guard.user.id);
+  const project = await getAccessibleProject(idOf(formData.get("project_id")), guard.user);
   if (!project) return { error: t("dash.projects.err.notFound") };
   if (!mailConfigured(await getSettings())) return { error: t("rep.sched.err.mail") };
   if (!rateLimit(`report-send:${guard.user.id}`, 5, 10 * 60_000)) return { error: t("rep.sched.err.rate") };

@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getAuditStatus, issuesCsv, pagesCsv } from "@/lib/audit/service";
 import { getCurrentUser } from "@/lib/auth/session";
-import { getOwnedProject } from "@/lib/projects";
+import { getAccessibleProject } from "@/lib/projects";
 
 /** CSV export of an audit: ?type=issues|pages&audit=<id> (the signed-in owner only). */
 
@@ -11,7 +11,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const { id } = await params;
   const user = await getCurrentUser();
   if (!user || user.status !== "active") return NextResponse.json({ error: "Sign in first." }, { status: 401 });
-  const project = /^\d{1,10}$/.test(id) ? await getOwnedProject(Number(id), user.id) : undefined;
+  const project = /^\d{1,10}$/.test(id) ? await getAccessibleProject(Number(id), user) : undefined;
   const audit = project ? await getAuditStatus(Number(request.nextUrl.searchParams.get("audit"))) : null;
   if (!project || !audit || audit.projectId !== project.id) return NextResponse.json({ error: "Not found." }, { status: 404 });
   const type = request.nextUrl.searchParams.get("type") === "pages" ? "pages" : "issues";

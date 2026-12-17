@@ -12,7 +12,7 @@ import { getClientMessages, getLocale, getT } from "@/lib/i18n/server";
 import { maybeLazyTick } from "@/lib/lazy-tick";
 import { countUserKeywords } from "@/lib/keywords";
 import { getEntitlements } from "@/lib/plans";
-import { getUserProjects } from "@/lib/projects";
+import { getVisibleProjects } from "@/lib/projects";
 import { getSettings } from "@/lib/settings";
 import { uploadUrl } from "@/lib/site";
 
@@ -41,7 +41,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
     getLocale(),
     getClientMessages(),
     getEntitlements(user),
-    getUserProjects(user.id),
+    getVisibleProjects(user),
     countUserKeywords(user.id),
     getT(),
   ]);

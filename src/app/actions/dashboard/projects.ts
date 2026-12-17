@@ -8,7 +8,8 @@ import { ownedChannelIds } from "@/lib/channels";
 import { guardDashboard } from "@/lib/dashboard";
 import { getT } from "@/lib/i18n/server";
 import type { MessageKey } from "@/lib/i18n/messages";
-import { createProject, deleteProject, getOwnedProject, setShareToken, updateProject, updateProjectSettings, type ProjectError } from "@/lib/projects";
+import { getEntitlementsForUserId } from "@/lib/plans";
+import { createProject, deleteProject, getAccessibleProject, setShareToken, updateProject, updateProjectSettings, type ProjectError } from "@/lib/projects";
 import { rateLimit } from "@/lib/rate-limit";
 import { setDigestOptOut } from "@/lib/reports/digest-prefs";
 import {
@@ -70,7 +71,7 @@ export async function deleteProjectAction(_prev: FormState, formData: FormData):
   const guard = await guardDashboard();
   if (!guard.ok) return { error: guard.error };
   const t = await getT();
-  const project = await getOwnedProject(idOf(formData.get("project_id")), guard.user.id);
+  const project = await getAccessibleProject(idOf(formData.get("project_id")), guard.user);
   if (!project) return { error: t("dash.projects.err.notFound") };
   if (str(formData.get("confirm")).trim().toLowerCase() !== project.domain) return { error: t("dash.projects.err.confirm", { domain: project.domain }) };
   await deleteProject(project.id);
@@ -96,9 +97,10 @@ export async function saveProjectSettingsAction(_prev: FormState, formData: Form
   const guard = await guardDashboard();
   if (!guard.ok) return { error: guard.error };
   const t = await getT();
-  const project = await getOwnedProject(idOf(formData.get("project_id")), guard.user.id);
+  const project = await getAccessibleProject(idOf(formData.get("project_id")), guard.user);
   if (!project) return { error: t("dash.projects.err.notFound") };
-  const ent = guard.entitlements;
+  // The owner's plan and alert channels apply, also when an administrator saves.
+  const ent = await getEntitlementsForUserId(project.userId);
   const next: ProjectSettings = { ...project.settings };
   const section = str(formData.get("section"));
 
@@ -169,7 +171,7 @@ export async function saveProjectSettingsAction(_prev: FormState, formData: Form
       }
       const wantedChannels = formData.getAll("channel").map((v) => Number(v)).filter((n) => Number.isInteger(n) && n > 0);
       next.alertRules = rules;
-      next.alertChannelIds = await ownedChannelIds(wantedChannels, guard.user.id);
+      next.alertChannelIds = await ownedChannelIds(wantedChannels, project.userId);
       next.alertOnAudit = formData.get("alertOnAudit") === "on";
       break;
     }
@@ -205,7 +207,7 @@ export async function setShareAction(_prev: FormState, formData: FormData): Prom
   const guard = await guardDashboard();
   if (!guard.ok) return { error: guard.error };
   const t = await getT();
-  const project = await getOwnedProject(idOf(formData.get("project_id")), guard.user.id);
+  const project = await getAccessibleProject(idOf(formData.get("project_id")), guard.user);
   if (!project) return { error: t("dash.projects.err.notFound") };
   const mode = str(formData.get("mode"));
   if (mode === "off") {
@@ -222,7 +224,7 @@ export async function setSharePasswordAction(_prev: FormState, formData: FormDat
   const guard = await guardDashboard();
   if (!guard.ok) return { error: guard.error };
   const t = await getT();
-  const project = await getOwnedProject(idOf(formData.get("project_id")), guard.user.id);
+  const project = await getAccessibleProject(idOf(formData.get("project_id")), guard.user);
   if (!project) return { error: t("dash.projects.err.notFound") };
   if (formData.get("remove") === "1") {
     await updateProjectSettings(project, { ...project.settings, sharePasswordHash: "" });

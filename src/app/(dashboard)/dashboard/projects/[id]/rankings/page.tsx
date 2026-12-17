@@ -17,7 +17,7 @@ import { requireProject } from "@/lib/dashboard";
 import { getLocale, getT } from "@/lib/i18n/server";
 import { plural } from "@/lib/i18n/messages";
 import { countUserKeywords, getProjectTags, listProjectKeywords, type KeywordRecord } from "@/lib/keywords";
-import { atLimit, getEntitlements } from "@/lib/plans";
+import { atLimit, getEntitlementsForUserId } from "@/lib/plans";
 import { getKeywordTrends, getRankSummary, type KeywordTrend } from "@/lib/rank/queries";
 import { PAUSE_AFTER_FAILURES } from "@/lib/rank/check";
 import { getRankStatus } from "@/lib/rank/status";
@@ -79,8 +79,8 @@ export default async function RankingsPage({ params, searchParams }: Props) {
 
   const [rankStatus, entitlements, used, summary, tags, { keywords: filtered, total: totalFiltered }] = await Promise.all([
     getRankStatus(),
-    getEntitlements(user),
-    countUserKeywords(user.id),
+    getEntitlementsForUserId(project.userId),
+    countUserKeywords(project.userId),
     getRankSummary(project.id, period),
     getProjectTags(project.id),
     listProjectKeywords(project.id, { status: status === "all" ? undefined : status, tag, search, limit: 5000 }),

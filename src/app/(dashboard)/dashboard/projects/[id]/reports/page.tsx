@@ -14,7 +14,7 @@ import { formatDateTime, formatRelative } from "@/lib/dash-format";
 import { requireProject } from "@/lib/dashboard";
 import { getLocale, getT } from "@/lib/i18n/server";
 import { mailConfigured } from "@/lib/mail";
-import { getEntitlements } from "@/lib/plans";
+import { getEntitlementsForUserId } from "@/lib/plans";
 import { baseUrl } from "@/lib/request";
 import { listSchedules, MAX_RECIPIENTS, MAX_SCHEDULES } from "@/lib/reports/schedules";
 import { getSettings } from "@/lib/settings";
@@ -30,8 +30,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 /** Reports tab: the shared client report, scheduled report emails and the SEO health badge. */
 export default async function ReportsPage({ params }: Props) {
   const { id } = await params;
-  const [{ user, project }, t, locale, origin] = await Promise.all([requireProject(id), getT(), getLocale(), baseUrl()]);
-  const [schedules, settings, ent] = await Promise.all([listSchedules(project.id), getSettings(), getEntitlements(user)]);
+  const [{ project }, t, locale, origin] = await Promise.all([requireProject(id), getT(), getLocale(), baseUrl()]);
+  const [schedules, settings, ent] = await Promise.all([listSchedules(project.id), getSettings(), getEntitlementsForUserId(project.userId)]);
   const lc = locale.code;
   const mailReady = mailConfigured(settings);
   const shareUrl = project.shareToken ? `${origin}/r/${project.shareToken}` : null;

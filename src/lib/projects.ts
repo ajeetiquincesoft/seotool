@@ -1,4 +1,5 @@
 import "server-only";
+import type { SessionUser } from "./auth/session";
 import { getDb, now } from "./db";
 import type { Project } from "./db/schema";
 import { atLimit, type Entitlements } from "./plans";
@@ -8,7 +9,8 @@ import type { Device, ProjectSettings, ProjectStatus } from "@/seo/types";
 
 /**
  * Projects (one tracked website each) and their settings. Every function that takes a user id
- * only touches that user's projects; use getOwnedProject() for ids from requests.
+ * only touches that user's projects. For ids from requests use getAccessibleProject() in the
+ * dashboard (administrators can open every project) and getOwnedProject() in the REST API.
  */
 
 export interface ProjectRecord {
@@ -60,6 +62,19 @@ export async function getOwnedProject(projectId: number, userId: number): Promis
   const db = await getDb();
   const row = await db.selectFrom("projects").selectAll().where("id", "=", projectId).where("user_id", "=", userId).executeTakeFirst();
   return row ? toProjectRecord(row) : undefined;
+}
+
+/** The projects shown in the dashboard: every project for administrators, otherwise the user's own. */
+export async function getVisibleProjects(user: Pick<SessionUser, "id" | "role">): Promise<ProjectRecord[]> {
+  if (user.role !== "admin") return getUserProjects(user.id);
+  const db = await getDb();
+  const rows = await db.selectFrom("projects").selectAll().orderBy("name").orderBy("id").execute();
+  return rows.map(toProjectRecord);
+}
+
+/** A project the user may open and change: any project for administrators, otherwise only their own. */
+export async function getAccessibleProject(projectId: number, user: Pick<SessionUser, "id" | "role">): Promise<ProjectRecord | undefined> {
+  return user.role === "admin" ? getProject(projectId) : getOwnedProject(projectId, user.id);
 }
 
 /** Any project by id (jobs, admin). */

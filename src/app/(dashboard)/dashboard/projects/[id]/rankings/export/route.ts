@@ -1,6 +1,6 @@
 import { getCurrentUser } from "@/lib/auth/session";
 import { listProjectKeywords } from "@/lib/keywords";
-import { getOwnedProject } from "@/lib/projects";
+import { getAccessibleProject } from "@/lib/projects";
 import { toCsv } from "@/lib/rank/csv";
 import { getKeywordTrends } from "@/lib/rank/queries";
 import { signedChange } from "@/seo/format";
@@ -16,7 +16,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const user = await getCurrentUser();
   if (!user || user.status !== "active") return new Response("Not found", { status: 404 });
   const { id } = await params;
-  const project = /^\d{1,10}$/.test(id) ? await getOwnedProject(Number(id), user.id) : undefined;
+  const project = /^\d{1,10}$/.test(id) ? await getAccessibleProject(Number(id), user) : undefined;
   if (!project) return new Response("Not found", { status: 404 });
   const url = new URL(request.url);
   const status = url.searchParams.get("status");

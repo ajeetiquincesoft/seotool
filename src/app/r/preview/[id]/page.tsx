@@ -4,7 +4,7 @@ import { ReportView } from "@/components/dashboard/report-view";
 import { HtmlLang } from "@/components/site/html-lang";
 import { getCurrentUser } from "@/lib/auth/session";
 import { getLocale, getT } from "@/lib/i18n/server";
-import { getOwnedProject } from "@/lib/projects";
+import { getAccessibleProject } from "@/lib/projects";
 import { buildReport, reportPeriod } from "@/lib/reports/data";
 
 /** The owner's preview of a project's client report (works while sharing is off). */
@@ -22,7 +22,7 @@ export default async function ReportPreviewPage({ params, searchParams }: Props)
   const { id } = await params;
   const user = await getCurrentUser();
   if (!user) redirect(`/login?next=${encodeURIComponent(`/r/preview/${id}`)}`);
-  const project = await getOwnedProject(/^\d{1,10}$/.test(id) ? Number(id) : NaN, user.id);
+  const project = await getAccessibleProject(/^\d{1,10}$/.test(id) ? Number(id) : NaN, user);
   if (!project) redirect("/dashboard");
   const [t, locale, query] = await Promise.all([getT(), getLocale(), searchParams]);
   const data = await buildReport(project, reportPeriod(query.days));

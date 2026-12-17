@@ -17,7 +17,7 @@ import { plural } from "@/lib/i18n/messages";
 import { mailConfigured } from "@/lib/mail";
 import { getProjectCards } from "@/lib/overview";
 import { atLimit, getEntitlements } from "@/lib/plans";
-import { getUserProjects } from "@/lib/projects";
+import { getVisibleProjects } from "@/lib/projects";
 import { isDigestOptedOut } from "@/lib/reports/digest-prefs";
 import { getSettings } from "@/lib/settings";
 import { countryOptions, formatAveragePosition, languageOptions } from "@/seo/format";
@@ -32,7 +32,7 @@ type Props = { searchParams: Promise<{ deleted?: string }> };
 /** Account overview: a card per project (30-day visibility sparkline and headline numbers), the create form and the digest switch. */
 export default async function DashboardOverview({ searchParams }: Props) {
   const user = await requireDashboardUser();
-  const [t, locale, projects, entitlements, query] = await Promise.all([getT(), getLocale(), getUserProjects(user.id), getEntitlements(user), searchParams]);
+  const [t, locale, projects, entitlements, query] = await Promise.all([getT(), getLocale(), getVisibleProjects(user), getEntitlements(user), searchParams]);
   const lc = locale.code;
   const form = (
     <CreateProjectForm countries={countryOptions(lc)} languages={languageOptions(lc)} defaults={{ country: "US", language: lc === "en" ? "en" : lc }} />
