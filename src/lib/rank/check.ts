@@ -6,7 +6,7 @@ import { getEntitlementsForUserId, type Entitlements } from "@/lib/plans";
 import { getActiveProvider, getRankPause, recordProviderUsage, setRankPause, type RankConfig, type RankProvider } from "@/lib/serp";
 import { incrementUsage } from "@/lib/usage";
 import { countryName, effectiveFrequency, checkIntervalMs, nextCheckAt, normalizeProjectSettings, parseJson, parseJsonList, retryDelayMs } from "@/seo/normalize";
-import { SerpProviderError, type AlertEvent, type Device, type ProjectSettings, type RankResult } from "@/seo/types";
+import { SerpProviderError, type AlertEvent, type CheckFrequency, type Device, type ProjectSettings, type RankResult } from "@/seo/types";
 import { describeHit, evaluateRules, type RuleHit, type Transition } from "./transitions";
 
 /**
@@ -100,12 +100,38 @@ async function setNextCheck(ids: number[], at: string): Promise<void> {
   await db.updateTable("keywords").set({ next_check_at: at }).where("id", "in", ids).execute();
 }
 
-/** Mark keywords as being checked, so an overlapping run doesn't pick them too. */
-async function claim(ids: number[]): Promise<void> {
-  if (!ids.length) return;
+/**
+ * Mark keywords as being checked, so an overlapping run (scheduled or manual) doesn't check them
+ * too. Returns the ids this run got: a keyword whose next_check_at changed since it was loaded
+ * belongs to another run.
+ */
+async function claim(keywords: Array<Pick<Keyword, "id" | "next_check_at">>): Promise<Set<number>> {
   const db = await getDb();
-  const ts = nowIso();
-  await db.updateTable("keywords").set({ next_check_at: new Date(Date.now() + CLAIM_MS).toISOString() }).where("id", "in", ids).where("next_check_at", "<=", ts).execute();
+  const until = new Date(Date.now() + CLAIM_MS).toISOString();
+  const claimed = new Set<number>();
+  for (const k of keywords) {
+    const res = await db.updateTable("keywords").set({ next_check_at: until }).where("id", "=", k.id).where("next_check_at", "=", k.next_check_at).executeTakeFirst();
+    if (Number(res.numUpdatedRows ?? 0) > 0) claimed.add(k.id);
+  }
+  return claimed;
+}
+
+/** Was the keyword already checked within its interval (a day, or a week on weekly checks)? */
+function checkedWithinInterval(keyword: Pick<Keyword, "last_checked_at">, frequency: CheckFrequency): boolean {
+  const last = keyword.last_checked_at ? Date.parse(keyword.last_checked_at) : NaN;
+  return Number.isFinite(last) && Date.now() - last < checkIntervalMs(frequency);
+}
+
+/**
+ * May the keyword be checked manually now? Manual checks follow the same limit as scheduled ones:
+ * once per day or week. A keyword due within CLAIM_MS is being checked, or about to be retried.
+ */
+export async function canCheckNow(item: CheckItem, gate: PlanGate): Promise<boolean> {
+  if (item.keyword.status !== "active") return false;
+  const wait = Date.parse(item.keyword.next_check_at) - Date.now();
+  if (wait > 0 && wait <= CLAIM_MS) return false;
+  const ent = await gate.get(item.project.userId);
+  return !checkedWithinInterval(item.keyword, effectiveFrequency(item.project.settings.checkFrequency, ent.checkFrequency));
 }
 
 // ── Plan limits ──
@@ -312,8 +338,6 @@ export interface RunOptions {
   /** Epoch ms after which no new check starts. */
   deadline: number;
   gate?: PlanGate;
-  /** Manual checks ignore the schedule (a keyword checked earlier is checked again). */
-  manual?: boolean;
 }
 
 /** Run checks for `items` with the provider's concurrency within the deadline. Never throws. */
@@ -326,8 +350,9 @@ export async function runChecks(items: CheckItem[], options: RunOptions): Promis
   const perUser = new Map<number, number>();
   const saved: SavedCheck[] = [];
 
-  // Plan rules first: keywords over the owner's limit are paused; weekly plans don't check daily.
-  const runnable: Array<{ item: CheckItem; frequency: "daily" | "weekly" }> = [];
+  // Plan rules first: keywords over the owner's limit are paused; every keyword is checked at most
+  // once per day or week, whether the check is scheduled or manual.
+  const due: Array<{ item: CheckItem; frequency: "daily" | "weekly" }> = [];
   const reschedule = new Map<string, number[]>();
   for (const item of items) {
     const over = await gate.enforceLimit(item.project.userId);
@@ -337,20 +362,22 @@ export async function runChecks(items: CheckItem[], options: RunOptions): Promis
     }
     const ent = await gate.get(item.project.userId);
     const frequency = effectiveFrequency(item.project.settings.checkFrequency, ent.checkFrequency);
-    const last = item.keyword.last_checked_at ? Date.parse(item.keyword.last_checked_at) : NaN;
-    if (!options.manual && Number.isFinite(last) && Date.now() - last < checkIntervalMs(frequency) * 0.9) {
-      // Due early (e.g. the plan changed from daily to weekly): move it to its proper time.
-      const at = nextCheckAt(frequency, last);
+    if (item.keyword.last_checked_at && checkedWithinInterval(item.keyword, frequency)) {
+      // Due early (e.g. resumed, or the plan changed from daily to weekly): move it to its proper time.
+      const at = nextCheckAt(frequency, item.keyword.last_checked_at);
       reschedule.set(at, [...(reschedule.get(at) ?? []), item.keyword.id]);
       summary.skipped += 1;
       continue;
     }
-    runnable.push({ item, frequency });
+    due.push({ item, frequency });
   }
   for (const [at, ids] of reschedule) await setNextCheck(ids, at);
-  if (!runnable.length) return summary;
+  if (!due.length) return summary;
 
-  if (!options.manual) await claim(runnable.map((r) => r.item.keyword.id));
+  const claimed = await claim(due.map((r) => r.item.keyword));
+  const runnable = due.filter((r) => claimed.has(r.item.keyword.id));
+  summary.skipped += due.length - runnable.length;
+  if (!runnable.length) return summary;
 
   let next = 0;
   let stop = false;
@@ -413,7 +440,7 @@ export async function runChecks(items: CheckItem[], options: RunOptions): Promis
     // Release keywords that were claimed but not started (time budget or a stop).
     const unstarted = runnable.filter((r) => !started.has(r.item.keyword.id)).map((r) => r.item.keyword.id);
     summary.skipped += unstarted.length;
-    if (!options.manual) await setNextCheck(unstarted, nowIso()).catch(() => undefined);
+    await setNextCheck(unstarted, nowIso()).catch(() => undefined);
     await recordProviderUsage(provider.id, usage).catch((e) => console.error("[searchzen] provider usage:", e));
     for (const [userId, n] of perUser) await incrementUsage(userId, { serpRequests: n }).catch(() => undefined);
   }
@@ -428,5 +455,5 @@ export async function checkItemsNow(items: CheckItem[], budgetMs = 25_000): Prom
   const active = await getActiveProvider();
   if (!active.provider) return { checked: 0, failed: 0, skipped: items.length, alerts: 0, stopped: null, error: "no_provider" };
   if (await getRankPause()) return { checked: 0, failed: 0, skipped: items.length, alerts: 0, stopped: null, error: "paused" };
-  return runChecks(items, { provider: active.provider, config: active.config, deadline: Date.now() + budgetMs, manual: true });
+  return runChecks(items, { provider: active.provider, config: active.config, deadline: Date.now() + budgetMs });
 }

@@ -3,12 +3,12 @@ import { apiProject, readApiJson } from "@/lib/api-v1";
 import { getDb } from "@/lib/db";
 import { getEntitlements } from "@/lib/plans";
 import { rateLimit } from "@/lib/rate-limit";
-import { checkKeywordsNow, CHECK_NOW_BURST, CHECK_NOW_MAX, takeManualChecks } from "@/lib/rank/service";
+import { checkKeywordsNow, CHECK_NOW_BURST, CHECK_NOW_MAX, countCheckable, takeManualChecks } from "@/lib/rank/service";
 
 /**
  * POST /api/v1/keywords/check { keyword_ids: [1, 2] } or { project_id: 1 } (its active keywords,
- * up to 100): checks positions right away with the platform's SERP provider. Keywords checked in
- * the last 10 minutes are skipped. Limits per account, shared with the dashboard's "Check now":
+ * up to 100): checks positions right away with the platform's SERP provider. Keywords already
+ * checked within their day (or week, on weekly checks) are skipped. Limits per account, shared with the dashboard's "Check now":
  * CHECK_NOW_BURST requests per 10 minutes and a daily cap of manual checks (the plan's keyword
  * limit, at least 25; 500 when unlimited).
  */
@@ -45,7 +45,9 @@ export async function POST(request: Request) {
     ids = (await db.selectFrom("keywords").select("id").where("project_id", "=", project.id).where("status", "=", "active").orderBy("id").limit(CHECK_NOW_MAX).execute()).map((r) => r.id);
     if (!ids.length) return apiError(422, "The project has no active keywords.");
   }
-  const allowed = takeManualChecks(guard.user.id, await getEntitlements(guard.user), ids.length);
+  const checkable = await countCheckable(ids, guard.user.id);
+  if (!checkable) return apiJson({ checked: 0, failed: 0, skipped: ids.length, skipped_ids: ids, alerts: 0 });
+  const allowed = takeManualChecks(guard.user.id, await getEntitlements(guard.user), checkable);
   if (!allowed.ok) {
     if (allowed.reason === "rate") return apiError(429, `Too many check requests: at most ${CHECK_NOW_BURST} per 10 minutes. Try again later.`, { "Retry-After": "600" });
     return apiError(429, `Today's limit of ${allowed.cap} manual checks is reached. Scheduled checks continue as usual.`, { "Retry-After": "3600" });

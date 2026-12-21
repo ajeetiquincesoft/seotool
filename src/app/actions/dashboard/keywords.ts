@@ -9,7 +9,7 @@ import { getEntitlementsForUserId } from "@/lib/plans";
 import { getAccessibleProject } from "@/lib/projects";
 import { rateLimit } from "@/lib/rate-limit";
 import { keywordsFromCsv } from "@/lib/rank/csv";
-import { CHECK_NOW_MAX, checkKeywordsNow, takeManualChecks } from "@/lib/rank/service";
+import { CHECK_NOW_MAX, checkKeywordsNow, countCheckable, takeManualChecks } from "@/lib/rank/service";
 import { normalizeTags, normalizeTargetUrl, parseKeywordList, str as clean } from "@/seo/normalize";
 import type { KeywordInput } from "@/seo/types";
 import type { FormState } from "../types";
@@ -94,10 +94,12 @@ export async function bulkKeywordsAction(_prev: FormState, formData: FormData): 
   switch (op) {
     case "check": {
       if (selected.length > CHECK_NOW_MAX) return { error: t("rank.err.checkMax", { n: CHECK_NOW_MAX }) };
-      // Shared with the REST API: requests per 10 minutes and manual checks per day.
-      const allowed = takeManualChecks(guard.user.id, guard.entitlements, selected.length);
-      if (!allowed.ok) return { error: allowed.reason === "rate" ? t("rank.err.checkRate") : t("rank.err.checkDaily", { n: allowed.cap }) };
       const owned = (await Promise.all(selected.map((id) => getProjectKeyword(project.id, id)))).filter((k) => k !== undefined).map((k) => k.id);
+      const checkable = await countCheckable(owned, project.userId);
+      if (!checkable) return { error: plural(t, "rank.skippedCount", selected.length) };
+      // Shared with the REST API: requests per 10 minutes and manual checks per day.
+      const allowed = takeManualChecks(guard.user.id, guard.entitlements, checkable);
+      if (!allowed.ok) return { error: allowed.reason === "rate" ? t("rank.err.checkRate") : t("rank.err.checkDaily", { n: allowed.cap }) };
       const result = await checkKeywordsNow(owned, { userId: project.userId });
       if (result.error === "no_provider") return { error: t("rank.err.noProvider") };
       if (result.error === "paused") return { error: t("rank.err.paused") };
