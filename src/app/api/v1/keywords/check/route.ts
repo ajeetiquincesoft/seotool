@@ -7,8 +7,8 @@ import { checkKeywordsNow, CHECK_NOW_BURST, CHECK_NOW_MAX, countCheckable, takeM
 
 /**
  * POST /api/v1/keywords/check { keyword_ids: [1, 2] } or { project_id: 1 } (its active keywords,
- * up to 100): checks positions right away with the platform's SERP provider. Keywords already
- * checked within their day (or week, on weekly checks) are skipped. Limits per account, shared with the dashboard's "Check now":
+ * up to 100): checks positions right away with the platform's SERP provider. Keywords checked
+ * in the last 6 hours are skipped. Limits per account, shared with the dashboard's "Check now":
  * CHECK_NOW_BURST requests per 10 minutes and a daily cap of manual checks (the plan's keyword
  * limit, at least 25; 500 when unlimited).
  */

@@ -6,7 +6,7 @@ import { getEntitlementsForUserId, type Entitlements } from "@/lib/plans";
 import { getActiveProvider, getRankPause, recordProviderUsage, setRankPause, type RankConfig, type RankProvider } from "@/lib/serp";
 import { incrementUsage } from "@/lib/usage";
 import { countryName, effectiveFrequency, checkIntervalMs, nextCheckAt, normalizeProjectSettings, parseJson, parseJsonList, retryDelayMs } from "@/seo/normalize";
-import { SerpProviderError, type AlertEvent, type CheckFrequency, type Device, type ProjectSettings, type RankResult } from "@/seo/types";
+import { SerpProviderError, type AlertEvent, type Device, type ProjectSettings, type RankResult } from "@/seo/types";
 import { describeHit, evaluateRules, type RuleHit, type Transition } from "./transitions";
 
 /**
@@ -34,6 +34,8 @@ export interface RunSummary {
 }
 
 const CLAIM_MS = 15 * 60_000;
+/** A keyword can be checked manually this long after its last check, scheduled or manual. */
+export const MANUAL_CHECK_INTERVAL_MS = 6 * 60 * 60_000;
 const SNAPSHOT_SIZE = 20;
 /** Alerts sent one by one per project and run; beyond this they are summarised in one message. */
 const MAX_ALERTS_PER_PROJECT = 20;
@@ -116,22 +118,21 @@ async function claim(keywords: Array<Pick<Keyword, "id" | "next_check_at">>): Pr
   return claimed;
 }
 
-/** Was the keyword already checked within its interval (a day, or a week on weekly checks)? */
-function checkedWithinInterval(keyword: Pick<Keyword, "last_checked_at">, frequency: CheckFrequency): boolean {
+/** Was the keyword checked in the last `intervalMs`? */
+function checkedWithin(keyword: Pick<Keyword, "last_checked_at">, intervalMs: number): boolean {
   const last = keyword.last_checked_at ? Date.parse(keyword.last_checked_at) : NaN;
-  return Number.isFinite(last) && Date.now() - last < checkIntervalMs(frequency);
+  return Number.isFinite(last) && Date.now() - last < intervalMs;
 }
 
 /**
- * May the keyword be checked manually now? Manual checks follow the same limit as scheduled ones:
- * once per day or week. A keyword due within CLAIM_MS is being checked, or about to be retried.
+ * May the keyword be checked manually now (at most once per MANUAL_CHECK_INTERVAL_MS)? A keyword
+ * due within CLAIM_MS is being checked, or about to be.
  */
-export async function canCheckNow(item: CheckItem, gate: PlanGate): Promise<boolean> {
-  if (item.keyword.status !== "active") return false;
-  const wait = Date.parse(item.keyword.next_check_at) - Date.now();
+export function canCheckNow({ keyword }: CheckItem): boolean {
+  if (keyword.status !== "active") return false;
+  const wait = Date.parse(keyword.next_check_at) - Date.now();
   if (wait > 0 && wait <= CLAIM_MS) return false;
-  const ent = await gate.get(item.project.userId);
-  return !checkedWithinInterval(item.keyword, effectiveFrequency(item.project.settings.checkFrequency, ent.checkFrequency));
+  return !checkedWithin(keyword, MANUAL_CHECK_INTERVAL_MS);
 }
 
 // ── Plan limits ──
@@ -338,6 +339,8 @@ export interface RunOptions {
   /** Epoch ms after which no new check starts. */
   deadline: number;
   gate?: PlanGate;
+  /** Manual checks may run ahead of the schedule, once per MANUAL_CHECK_INTERVAL_MS. */
+  manual?: boolean;
 }
 
 /** Run checks for `items` with the provider's concurrency within the deadline. Never throws. */
@@ -350,8 +353,8 @@ export async function runChecks(items: CheckItem[], options: RunOptions): Promis
   const perUser = new Map<number, number>();
   const saved: SavedCheck[] = [];
 
-  // Plan rules first: keywords over the owner's limit are paused; every keyword is checked at most
-  // once per day or week, whether the check is scheduled or manual.
+  // Plan rules first: keywords over the owner's limit are paused; scheduled checks run at
+  // most once per day or week, counted from the last check of either kind.
   const due: Array<{ item: CheckItem; frequency: "daily" | "weekly" }> = [];
   const reschedule = new Map<string, number[]>();
   for (const item of items) {
@@ -362,7 +365,12 @@ export async function runChecks(items: CheckItem[], options: RunOptions): Promis
     }
     const ent = await gate.get(item.project.userId);
     const frequency = effectiveFrequency(item.project.settings.checkFrequency, ent.checkFrequency);
-    if (item.keyword.last_checked_at && checkedWithinInterval(item.keyword, frequency)) {
+    if (options.manual) {
+      if (!canCheckNow(item)) {
+        summary.skipped += 1;
+        continue;
+      }
+    } else if (item.keyword.last_checked_at && checkedWithin(item.keyword, checkIntervalMs(frequency))) {
       // Due early (e.g. resumed, or the plan changed from daily to weekly): move it to its proper time.
       const at = nextCheckAt(frequency, item.keyword.last_checked_at);
       reschedule.set(at, [...(reschedule.get(at) ?? []), item.keyword.id]);
@@ -437,7 +445,8 @@ export async function runChecks(items: CheckItem[], options: RunOptions): Promis
   try {
     await Promise.all(Array.from({ length: Math.max(1, Math.min(config.concurrency, runnable.length)) }, worker));
   } finally {
-    // Release keywords that were claimed but not started (time budget or a stop).
+    // Release keywords that were claimed but not started (time budget or a stop). A keyword checked
+    // manually ahead of its schedule gets its proper time back on the next scheduled run.
     const unstarted = runnable.filter((r) => !started.has(r.item.keyword.id)).map((r) => r.item.keyword.id);
     summary.skipped += unstarted.length;
     await setNextCheck(unstarted, nowIso()).catch(() => undefined);
@@ -455,5 +464,5 @@ export async function checkItemsNow(items: CheckItem[], budgetMs = 25_000): Prom
   const active = await getActiveProvider();
   if (!active.provider) return { checked: 0, failed: 0, skipped: items.length, alerts: 0, stopped: null, error: "no_provider" };
   if (await getRankPause()) return { checked: 0, failed: 0, skipped: items.length, alerts: 0, stopped: null, error: "paused" };
-  return runChecks(items, { provider: active.provider, config: active.config, deadline: Date.now() + budgetMs });
+  return runChecks(items, { provider: active.provider, config: active.config, deadline: Date.now() + budgetMs, manual: true });
 }
