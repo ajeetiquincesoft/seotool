@@ -4,10 +4,8 @@
   "private": true,
   "license": "MIT",
   "scripts": {
-    "predev": "node scripts/build-widget.mjs",
-    "dev": "next dev",
-    "prebuild": "node scripts/build-widget.mjs",
-    "build": "next build --webpack",
+    "dev": "node scripts/build-widget.mjs && next dev",
+    "build": "node scripts/build-widget.mjs && next build --webpack",
     "start": "next start",
     "start:server": "node server.js",
     "worker": "node scripts/worker.mjs",

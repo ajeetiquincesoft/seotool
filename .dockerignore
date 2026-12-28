@@ -4,6 +4,7 @@ node_modules
 .vercel
 storage/*
 !storage/.gitkeep
+.npmrc
 .env*
 !.env.example
 *.log
