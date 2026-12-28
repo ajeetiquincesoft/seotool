@@ -256,7 +256,7 @@ export function ReportView({ data, t, locale, basePath, preview = false }: { dat
               <Figure label={t("gsc.metric.ctr")} value={<bdi>{pct(data.gsc.totals.ctr * 100)}</bdi>} />
               <Figure label={t("gsc.metric.position")} value={<bdi>{formatAveragePosition(data.gsc.totals.position, lc)}</bdi>} />
             </div>
-            <LineChart points={data.gsc.series.map((d) => ({ day: d.day, value: d.clicks }))} format="number" locale={lc} label={t("gsc.metric.clicks")} height={160} emptyText={t("gsc.noData")} />
+            <LineChart points={data.gsc.series.map((d) => ({ day: d.day, value: d.hasData ? d.clicks : null }))} format="number" locale={lc} label={t("gsc.metric.clicks")} height={160} emptyText={t("gsc.noData")} />
             {data.gsc.topQueries.length ? (
               <div className="mt-5">
                 <h3 className="mb-2 text-sm font-semibold">{t("rep.view.topQueries")}</h3>

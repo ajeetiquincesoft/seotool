@@ -163,7 +163,7 @@ export default async function ProjectOverviewPage({ params, searchParams }: Prop
           actions={o.gsc?.demo ? <Badge tone="warning">{t("gsc.demoData")}</Badge> : null}
         >
           {o.gsc ? (
-            <LineChart points={o.gsc.series.map((d) => ({ day: d.day, value: d.clicks }))} format="number" locale={lc} label={t("gsc.metric.clicks")} emptyText={t("gsc.noData")} />
+            <LineChart points={o.gsc.series.map((d) => ({ day: d.day, value: d.hasData ? d.clicks : null }))} format="number" locale={lc} label={t("gsc.metric.clicks")} emptyText={t("gsc.noData")} />
           ) : (
             <Empty icon={<MousePointerClick />} title={t("ov.gscTitle")} action={<ButtonLink href={`${base}/gsc`} size="sm">{t("ov.gscConnect")}</ButtonLink>}>
               {t("ov.gscText")}

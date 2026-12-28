@@ -19,6 +19,8 @@ export interface GscTotals {
 
 export interface GscDay extends GscTotals {
   day: string;
+  /** False when nothing is stored for the day (its zeros mean "unknown", not "no traffic"). */
+  hasData: boolean;
 }
 
 export interface GscTopRow extends GscTotals {
@@ -50,7 +52,7 @@ export async function lastGscDay(projectId: number): Promise<string | null> {
 }
 
 /**
- * Daily totals for [fromDay, toDay] (missing days are zero). Uses the totals rows; days without
+ * Daily totals for [fromDay, toDay] (missing days are zero with hasData false). Uses the totals rows; days without
  * one (e.g. data inserted by hand) are summed from their query rows.
  */
 export async function getGscDaily(projectId: number, fromDay: string, toDay: string): Promise<GscDay[]> {
@@ -71,7 +73,10 @@ export async function getGscDaily(projectId: number, fromDay: string, toDay: str
   const total = toMap(totalRows);
   const fromQueries = toMap(queryRows);
   const out: GscDay[] = [];
-  for (let d = fromDay; d <= toDay; d = nextDay(d)) out.push({ day: d, ...(total.get(d) ?? fromQueries.get(d) ?? EMPTY) });
+  for (let d = fromDay; d <= toDay; d = nextDay(d)) {
+    const found = total.get(d) ?? fromQueries.get(d);
+    out.push({ day: d, hasData: Boolean(found), ...(found ?? EMPTY) });
+  }
   return out;
 }
 

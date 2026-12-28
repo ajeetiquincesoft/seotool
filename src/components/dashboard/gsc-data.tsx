@@ -15,6 +15,7 @@ import { normalizeKeyword } from "@/seo/normalize";
 
 export interface GscDayData {
   day: string;
+  hasData: boolean;
   clicks: number;
   impressions: number;
   ctr: number;
@@ -45,7 +46,7 @@ export function GscChart({ days, locale }: { days: GscDayData[]; locale: string 
         options={(["clicks", "impressions", "ctr", "position"] as const).map((m) => ({ value: m, label: t(`gsc.metric.${m}`) }))}
       />
       <LineChart
-        points={days.map((d) => ({ day: d.day, value: metric === "position" ? (d.impressions > 0 ? d.position : null) : d[metric] }))}
+        points={days.map((d) => ({ day: d.day, value: !d.hasData ? null : metric === "position" ? (d.impressions > 0 ? d.position : null) : d[metric] }))}
         format={metric === "ctr" ? "percent" : metric === "position" ? "position" : "number"}
         invert={metric === "position"}
         locale={locale}

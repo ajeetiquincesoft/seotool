@@ -17,7 +17,9 @@ import { GoogleApiError, queryAnalytics, type GscApiRow, type GscDimension } fro
  *
  * When a property is assigned, the last BACKFILL_DAYS days are imported newest first, one
  * WINDOW_DAYS window per step; afterwards the job re-imports the last DAILY_DAYS days once a day
- * (final data lags 2–3 days behind). A day is only replaced when Google returned data for it.
+ * (final data lags 2–3 days behind) and catches up on days of the last CATCH_UP_DAYS days that
+ * have no totals row, e.g. because no tick ran for a while or Google's final data was late.
+ * A day is only replaced when Google returned data for it.
  *
  * Progress is kept in a settings row "gsc_state:<project id>" (GscImportState).
  */
@@ -27,6 +29,10 @@ export const PAGE_ROWS = 100;
 export const BACKFILL_DAYS = 90;
 export const DAILY_DAYS = 3;
 export const WINDOW_DAYS = 10;
+/** The daily refresh looks this many days back for days that were never imported. */
+export const CATCH_UP_DAYS = 30;
+/** Stop starting catch-up windows after this long; the next daily refresh continues. */
+const CATCH_UP_BUDGET_MS = 20_000;
 /** Most recent day requested (final data is about 2 days behind). */
 export const LAG_DAYS = 2;
 export const RETENTION_DAYS = 490;
@@ -90,6 +96,35 @@ export function nextWindow(state: GscImportState, nowMs = Date.now()): { from: s
     return { from: addDays(to, -(DAILY_DAYS - 1)), to, kind: "daily" };
   }
   return null;
+}
+
+/** Group days into windows of at most WINDOW_DAYS days, newest first. */
+export function groupDays(days: string[]): { from: string; to: string }[] {
+  const out: { from: string; to: string }[] = [];
+  for (const day of [...new Set(days)].sort().reverse()) {
+    const last = out[out.length - 1];
+    if (last && day >= addDays(last.to, -(WINDOW_DAYS - 1))) last.from = day;
+    else out.push({ from: day, to: day });
+  }
+  return out;
+}
+
+/** Days in [from, to] without a totals row, i.e. never imported (or Google had nothing for them). */
+async function missingDays(projectId: number, from: string, to: string): Promise<string[]> {
+  const db = await getDb();
+  const rows = await db
+    .selectFrom("gsc_daily")
+    .select("day")
+    .where("project_id", "=", projectId)
+    .where("day", ">=", from)
+    .where("day", "<=", to)
+    .where("query", "=", "")
+    .where("page", "=", "")
+    .execute();
+  const have = new Set(rows.map((r) => r.day));
+  const out: string[] = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) if (!have.has(d)) out.push(d);
+  return out;
 }
 
 /** API call with one retry after a 401 (expired access token). */
@@ -196,7 +231,15 @@ export async function runImportStep(project: { id: number; property: string; con
     return null;
   }
   try {
-    const rows = await importWindow(project, window.from, window.to);
+    let rows = await importWindow(project, window.from, window.to);
+    if (window.kind === "daily") {
+      const started = Date.now();
+      const missing = await missingDays(project.id, addDays(window.to, -(CATCH_UP_DAYS - 1)), addDays(window.from, -1));
+      for (const gap of groupDays(missing)) {
+        if (Date.now() - started > CATCH_UP_BUDGET_MS) break;
+        rows += await importWindow(project, gap.from, gap.to);
+      }
+    }
     const ts = now();
     if (window.kind === "backfill") {
       const next = addDays(window.from, -1);
