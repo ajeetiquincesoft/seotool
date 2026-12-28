@@ -71,8 +71,8 @@ export async function importNowAction(_prev: FormState, formData: FormData): Pro
   if (!guard.entitlements.allowGsc) return { error: t("gsc.err.plan") };
   if (!rateLimit(`gsc-import-now:${project.id}`, 6, 10 * 60_000)) return { error: t("gsc.err.rate") };
   const state = await readImportState(project.id);
-  // Force the daily refresh even if it ran recently.
-  if (state) await writeImportState(project.id, { ...state, retryAt: null, lastDailyAt: state.backfillCursor ? state.lastDailyAt : null });
+  // Force the daily refresh even if it ran recently, and ask again for days Google had nothing for.
+  if (state) await writeImportState(project.id, { ...state, retryAt: null, emptyDays: [], lastDailyAt: state.backfillCursor ? state.lastDailyAt : null });
   const result = await runImportStep({ id: project.id, property: project.gscProperty, connectionId: project.gscConnectionId });
   if (result && !result.ok) return { error: result.error instanceof GoogleApiError && result.error.kind === "revoked" ? t("gsc.err.broken") : t("gsc.err.importFailed", { error: result.error.message }) };
   return { success: t("gsc.imported") };

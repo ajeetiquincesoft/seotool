@@ -30,7 +30,9 @@ export const BACKFILL_DAYS = 90;
 export const DAILY_DAYS = 3;
 export const WINDOW_DAYS = 10;
 /** The daily refresh looks this many days back for days that were never imported. */
-export const CATCH_UP_DAYS = 30;
+export const CATCH_UP_DAYS = 90;
+/** Google's data for days at least this old is settled: a day it has nothing for is asked once. */
+const SETTLED_DAYS = 10;
 /** Stop starting catch-up windows after this long; the next daily refresh continues. */
 const CATCH_UP_BUDGET_MS = 20_000;
 /** Most recent day requested (final data is about 2 days behind). */
@@ -51,6 +53,8 @@ export interface GscImportState {
   retryAt: string | null;
   /** Rows stored by the last import step. */
   rows: number;
+  /** Settled days Google returned nothing for: the catch-up skips them ("Import now" asks again). */
+  emptyDays?: string[];
 }
 
 const stateKey = (projectId: number) => `gsc_state:${projectId}`;
@@ -234,10 +238,14 @@ export async function runImportStep(project: { id: number; property: string; con
     let rows = await importWindow(project, window.from, window.to);
     if (window.kind === "daily") {
       const started = Date.now();
-      const missing = await missingDays(project.id, addDays(window.to, -(CATCH_UP_DAYS - 1)), addDays(window.from, -1));
+      const oldest = addDays(window.to, -(CATCH_UP_DAYS - 1));
+      const empty = new Set((state.emptyDays ?? []).filter((d) => d >= oldest));
+      const missing = (await missingDays(project.id, oldest, addDays(window.from, -1))).filter((d) => !empty.has(d));
       for (const gap of groupDays(missing)) {
         if (Date.now() - started > CATCH_UP_BUDGET_MS) break;
         rows += await importWindow(project, gap.from, gap.to);
+        for (const d of await missingDays(project.id, gap.from, gap.to)) if (d <= addDays(window.to, -SETTLED_DAYS)) empty.add(d);
+        state.emptyDays = [...empty].sort();
       }
     }
     const ts = now();
