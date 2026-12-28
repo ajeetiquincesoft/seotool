@@ -138,7 +138,7 @@ export const SERP_FEATURES = [
 export type SerpFeature = (typeof SERP_FEATURES)[number];
 
 /** Result depths an administrator can choose (Google returns 10 results per page). */
-export const RANK_DEPTHS = [10, 20, 50, 100] as const;
+export const RANK_DEPTHS = [10, 20, 30, 50, 100] as const;
 export type RankDepth = (typeof RANK_DEPTHS)[number];
 export const DEFAULT_RANK_DEPTH: RankDepth = 20;
 
@@ -173,7 +173,7 @@ export interface SerpCheckInput {
   device: Device;
   /** City / region or "" for the whole country. */
   location: string;
-  /** How many results to read (10/20/50/100). */
+  /** How many results to read (10/20/30/50/100). */
   depth: RankDepth;
   /** The project's domain (positions are reported for it). */
   domain: string;

@@ -141,7 +141,7 @@ const FEATURE_ORDER: SerpFeature[] = [
   "knowledge_panel",
 ];
 
-/** Pages needed for a depth (10 → 1, 20 → 2, 50 → 5, 100 → 10). */
+/** Pages needed for a depth (10 → 1, 20 → 2, 30 → 3, 50 → 5, 100 → 10). */
 export function pagesFor(depth: number): number {
   return Math.max(1, Math.ceil(depth / PAGE_SIZE));
 }

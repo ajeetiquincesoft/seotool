@@ -39,7 +39,7 @@ export async function saveRankSettings(_prev: FormState, formData: FormData): Pr
     return { error: "Turn on \"Allow the Simulated provider\" to use it. It produces fake positions and is meant for testing only." };
   }
   const depth = Number(formData.get("depth"));
-  if (!(RANK_DEPTHS as readonly number[]).includes(depth)) return { error: "Choose a depth of 10, 20, 50 or 100 results." };
+  if (!(RANK_DEPTHS as readonly number[]).includes(depth)) return { error: "Choose a depth of 10, 20, 30, 50 or 100 results." };
   const maxPerTick = intIn(formData.get("max_per_tick"), RANK_LIMITS.maxPerTick);
   if (maxPerTick === null) return { error: `Checks per run must be a whole number from ${RANK_LIMITS.maxPerTick[0]} to ${RANK_LIMITS.maxPerTick[1]}.` };
   const concurrency = intIn(formData.get("concurrency"), RANK_LIMITS.concurrency);

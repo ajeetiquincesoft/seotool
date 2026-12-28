@@ -7,6 +7,7 @@ import { Field, Input, Select, Switch } from "@/components/ui/field";
 import { FormMessage, SubmitButton } from "@/components/ui/form";
 import { cn } from "@/lib/utils";
 import { resumeRankChecks, saveRankSettings, testRankProvider, type TestState } from "../../actions/serp";
+import { RANK_DEPTHS } from "@/seo/types";
 
 export interface ProviderView {
   id: string;
@@ -24,6 +25,7 @@ export interface ProviderView {
 const DEPTH_NOTES: Record<number, string> = {
   10: "1 request per check (page 1 only). Cheapest; keywords beyond #10 show as \"10+\".",
   20: "Up to 2 requests per check. Recommended: covers pages 1–2.",
+  30: "Up to 3 requests per check. Costs up to 3× depth 10.",
   50: "Up to 5 requests per check. Costs up to 5× depth 10.",
   100: "Up to 10 requests per check. Costs up to 10× depth 10; use with care.",
 };
@@ -117,7 +119,7 @@ export function RankSettingsForm({
           <legend className="mb-4 w-full border-b border-line pb-2 text-sm font-semibold text-ink">Checks</legend>
           <Field label="Depth (results checked per keyword)" htmlFor="rank-depth" hint={DEPTH_NOTES[depth]}>
             <Select id="rank-depth" name="depth" value={String(depth)} onChange={(e) => setDepth(Number(e.target.value))} className="max-w-xs">
-              {[10, 20, 50, 100].map((d) => (
+              {RANK_DEPTHS.map((d) => (
                 <option key={d} value={d}>
                   Top {d}
                 </option>
