@@ -63,7 +63,7 @@ time budget (cron URL 45 s, lazy 8 s, "Run jobs now" 25 s), with a lock so ticks
 | Job | What it does |
 | --- | --- |
 | `rank-checks` | Due keywords with the active SERP provider: up to "Checks per run" (40), "Parallel requests" (3), within "Time per run" (20 s). Config errors pause all checks 30 min, quota errors 1 h. Every tick. |
-| `audits` | Starts scheduled audits (checked every 15 min), then crawls/analyses running audits (max 20 s per audit per tick, resumable, 90 s lease per audit). Every tick. |
+| `audits` | Starts scheduled audits (checked every 15 min), then crawls/analyses running audits (max 20 s per audit per tick, resumable, 90 s lease per audit). Timeouts, 429 and 5xx answers are tried 3 times (after 15 s, then 60 s) before they count; failed audits are given back to the monthly quota. Every tick. |
 | `gsc-import` | Search Console: 90-day backfill in 10-day windows, then the last 3 days daily; prunes rows older than 490 days. Every tick while backfilling, else every 10 min. |
 | `reports` | Scheduled report emails (weekly Mondays / monthly 1st, 07:00 UTC). Every 5 min. |
 | `digest` | Weekly digest from Monday 07:00 UTC, once per account and week. Every 30 min. |
@@ -114,7 +114,8 @@ src/
     csv.ts                 CSV import (header aliases, ; or , separator) and export
   lib/audit/               Site audit
     crawler.ts             Resumable crawl in ticks: leases, init (robots, sitemaps, HTTPS, favicon),
-                           frontier in audit_queue, external-link sample (50), 24 h limit
+                           frontier in audit_queue, external-link sample (50), 24 h limit,
+                           retries and slowdown on 429 / 503; stops when robots.txt answers 429 / 5xx
     fetch.ts               HTTP client: SearchzenBot UA, manual redirects, 3 MB cap, SSRF rules,
                            ALLOW_PRIVATE_CRAWL (tests only)
     robots.ts, sitemap.ts  robots.txt (RFC 9309 matching, Crawl-delay) and sitemap reader

@@ -4,6 +4,7 @@ import { buildAlertPayload, notifyChannels } from "@/lib/alerts";
 import { getDb, now } from "@/lib/db";
 import type { Database } from "@/lib/db/schema";
 import { getProject } from "@/lib/projects";
+import { refundAudit, usageMonth } from "@/lib/usage";
 import { healthScore } from "@/seo/normalize";
 import type { AuditSummary, Severity } from "@/seo/types";
 import { AUDIT_CHECKS } from "./checks";
@@ -327,17 +328,20 @@ async function sendAuditAlert(
   await notifyChannels(project.settings.alertChannelIds, payload, project.id, project.userId);
 }
 
-/** Stop an active audit with an error (and send audit_failed). */
+/** Stop an active audit with an error, give the audit back to the monthly quota and send audit_failed. */
 export async function failAudit(auditId: number, error: string, options: { silent?: boolean } = {}): Promise<void> {
   const db = await getDb();
-  const audit = await db.selectFrom("audits").select(["project_id"]).where("id", "=", auditId).executeTakeFirst();
+  const audit = await db.selectFrom("audits").select(["project_id", "created_at"]).where("id", "=", auditId).executeTakeFirst();
   const res = await db
     .updateTable("audits")
     .set({ status: "failed", error: error.slice(0, 500), finished_at: now(), updated_at: now(), locked_until: null })
     .where("id", "=", auditId)
     .where("status", "in", [...ACTIVE_STATUSES])
     .executeTakeFirst();
+  // Only the call that changed the status gets here, so an audit is refunded once.
   if (Number(res.numUpdatedRows) !== 1 || !audit) return;
+  const project = await getProject(audit.project_id);
+  if (project) await refundAudit(project.userId, usageMonth(Date.parse(audit.created_at))).catch((e) => console.error("[searchzen] audit refund failed:", e));
   await db.deleteFrom("audit_queue").where("audit_id", "=", auditId).execute();
   await pruneAudits(audit.project_id).catch((e) => console.error("[searchzen] audit pruning failed:", e));
   if (!options.silent) await sendAuditAlert(audit.project_id, auditId, "audit_failed", { error }).catch(() => undefined);

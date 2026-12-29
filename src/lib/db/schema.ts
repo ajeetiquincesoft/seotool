@@ -305,6 +305,8 @@ export interface AuditQueueTable {
   attempts: number;
   /** HTTP status of an external link check (depth -1 rows); null = not checked / no answer. */
   status_code: number | null;
+  /** Failed temporarily: not fetched again before this time (null = never tried, or finished). */
+  retry_at: string | null;
   created_at: string;
 }
 

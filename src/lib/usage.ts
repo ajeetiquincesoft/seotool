@@ -59,6 +59,18 @@ export async function incrementUsage(userId: number, delta: Partial<MonthlyUsage
   }
 }
 
+/** Give back one site audit in the month it was counted in (never below zero). */
+export async function refundAudit(userId: number, month: string): Promise<void> {
+  const db = await getDb();
+  await db
+    .updateTable("usage_monthly")
+    .set({ audits: sql`audits - 1` })
+    .where("user_id", "=", userId)
+    .where("month", "=", month)
+    .where("audits", ">", 0)
+    .execute();
+}
+
 /** True when the user may start another site audit this month (0 = unlimited). */
 export async function hasAuditQuota(userId: number, entitlements: Pick<Entitlements, "maxAuditsMonthly">): Promise<boolean> {
   if (entitlements.maxAuditsMonthly <= 0) return true;

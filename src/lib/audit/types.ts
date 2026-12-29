@@ -51,11 +51,15 @@ export interface SiteFacts {
   faviconIco: boolean | null;
   /** The start URL redirected (e.g. example.com → www.example.com). */
   startRedirectedTo: string | null;
+  /** Extra delay between requests while the site answers 429 / 503, ms (0 or missing = none). */
+  throttleMs?: number;
 }
 
 /** audits.settings JSON: the crawl settings snapshot plus the site facts once known. */
 export interface AuditSettingsJson extends CrawlSettings {
   site?: SiteFacts;
+  /** The setup failed temporarily: attempts made and when the next one may start. */
+  setup?: { attempts: number; retryAt: string };
 }
 
 /** Context for the checks: the contract's context plus what the crawler knows about the site. */

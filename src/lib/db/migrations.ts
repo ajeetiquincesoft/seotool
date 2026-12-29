@@ -606,6 +606,16 @@ const migrations: Record<string, Migration> = {
       await db.schema.alterTable("usage_monthly").dropColumn("quota_alerts").execute();
     },
   },
+
+  // Site audit: when a URL that failed temporarily (timeout, 429, 5xx) is fetched again.
+  "2026_12_29_000010_audit_queue_retry": {
+    async up(db: AnyDb) {
+      await db.schema.alterTable("audit_queue").addColumn("retry_at", "varchar(32)").execute();
+    },
+    async down(db: AnyDb) {
+      await db.schema.alterTable("audit_queue").dropColumn("retry_at").execute();
+    },
+  },
 };
 
 export const migrationProvider: MigrationProvider = {

@@ -3,7 +3,7 @@ import type { Kysely } from "kysely";
 import { now } from "@/lib/db";
 import type { AuditPage, Database } from "@/lib/db/schema";
 import { int, parseJson, str } from "@/seo/normalize";
-import type { AuditSummary, CrawlSettings, UserAgentMode } from "@/seo/types";
+import type { AuditSummary, UserAgentMode } from "@/seo/types";
 import type { AuditSettingsJson, CrawledPage, SiteFacts } from "./types";
 import { urlHash } from "./url";
 
@@ -39,10 +39,14 @@ export function readAuditSettings(text: string): AuditSettingsJson {
     userAgent: ua,
   };
   if (o.site && typeof o.site === "object") settings.site = o.site as SiteFacts;
+  if (o.setup && typeof o.setup === "object") {
+    const setup = o.setup as Record<string, unknown>;
+    settings.setup = { attempts: int(setup.attempts, 0, 0, 100), retryAt: str(setup.retryAt, "", 40) };
+  }
   return settings;
 }
 
-export function writeAuditSettings(settings: CrawlSettings & { site?: SiteFacts }): string {
+export function writeAuditSettings(settings: AuditSettingsJson): string {
   return JSON.stringify(settings);
 }
 
@@ -118,6 +122,7 @@ export async function enqueue(db: Kysely<Database>, auditId: number, items: Queu
     state: "pending" as const,
     attempts: 0,
     status_code: null,
+    retry_at: null,
     created_at: ts,
   }));
   let added = 0;

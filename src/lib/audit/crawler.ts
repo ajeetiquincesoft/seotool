@@ -8,7 +8,7 @@ import { absoluteUrl } from "@/lib/site";
 import { incrementUsage } from "@/lib/usage";
 import { hostMatches, pathMatches } from "@/seo/normalize";
 import { analyzeAudit, failAudit } from "./analyze";
-import { bodyText, crawlerUserAgent, fetchFollow, fetchOnce, isHtmlType, MAX_HTML_BYTES } from "./fetch";
+import { bodyText, crawlerUserAgent, fetchFollow, fetchOnce, isHtmlType, MAX_HTML_BYTES, type RedirectResult } from "./fetch";
 import { parseHtml } from "./parse";
 import { parseRobots, robotsLooksValid, robotsMatcher, ROBOTS_AGENT, type RobotsMatcher } from "./robots";
 import { readSitemaps } from "./sitemap";
@@ -37,10 +37,57 @@ const EXTERNAL_BATCH = 6;
 /** Audits running longer than this are stopped (stuck site, lost scheduler). */
 const MAX_AUDIT_AGE_MS = 24 * 60 * 60_000;
 
+/** Times a page (or the setup) is tried before a temporary failure counts. */
+const MAX_ATTEMPTS = 3;
+/** External links are only a sample: one retry. */
+const EXTERNAL_ATTEMPTS = 2;
+/** Wait after the 1st and 2nd failed attempt; a longer Retry-After is honoured up to the maximum. */
+const RETRY_DELAYS_MS = [15_000, 60_000];
+const MAX_RETRY_DELAY_MS = 5 * 60_000;
+/** Delay between requests once a site answers 429 / 503: doubles up to the maximum, then shrinks by a fifth per good answer. */
+const THROTTLE_START_MS = 1_000;
+const THROTTLE_MAX_MS = 10_000;
+/** A tick waits this long at most for the next retry; otherwise it ends and a later tick goes on. */
+const MAX_IDLE_WAIT_MS = 3_000;
+
 const SKIP_EXTENSIONS = /\.(jpe?g|png|gif|webp|avif|svg|ico|bmp|tiff?|css|js|mjs|map|woff2?|ttf|otf|eot|mp4|m4v|webm|mov|avi|mp3|wav|ogg|flac|zip|rar|7z|gz|tgz|bz2|dmg|exe|msi|apk|iso)$/i;
 
 const iso = (ms: number) => new Date(ms).toISOString();
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// ── Temporary failures ──
+
+/** Errors that a retry can't change: refused addresses, bad URLs, certificates. */
+const PERMANENT_ERROR = /Blocked|Private|Only |credentials|Invalid|TLS\/SSL/;
+
+const temporaryStatus = (status: number | null) => status === 408 || status === 429 || (status !== null && status >= 500);
+
+/** Timeouts, connection errors, 408 / 429 and 5xx answers may be gone a moment later. */
+function isTemporary(res: RedirectResult): boolean {
+  if (res.loop || res.tooMany) return false;
+  if (res.final.error) return !PERMANENT_ERROR.test(res.final.error);
+  return temporaryStatus(res.final.status);
+}
+
+/** Retry-After header (seconds or an HTTP date) in ms; 0 when missing or invalid. */
+function retryAfterMs(header: string | undefined): number {
+  const value = header?.trim();
+  if (!value) return 0;
+  const ms = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - Date.now();
+  return Number.isFinite(ms) ? Math.max(0, ms) : 0;
+}
+
+/** When to try again after `attempts` failed attempts. */
+function retryAt(attempts: number, afterMs = 0): string {
+  const delay = RETRY_DELAYS_MS[Math.min(Math.max(attempts, 1), RETRY_DELAYS_MS.length) - 1];
+  return iso(Date.now() + Math.min(MAX_RETRY_DELAY_MS, Math.max(delay, afterMs)));
+}
+
+function nextThrottle(current: number, overloaded: boolean): number {
+  if (overloaded) return Math.min(THROTTLE_MAX_MS, Math.max(THROTTLE_START_MS, current * 2));
+  // Slowly, so one good answer doesn't bring back full speed; about 7 to 17 pages until it is gone.
+  return current > THROTTLE_START_MS / 4 ? Math.round(current * 0.8) : 0;
+}
 
 // ── Lease ──
 
@@ -101,13 +148,22 @@ async function siteUrl(): Promise<string> {
 function rulesFor(settings: AuditSettingsJson, userAgent: string): Rules {
   const facts = settings.site!;
   const robots = robotsMatcher(parseRobots(facts.robotsText ?? ""), ROBOTS_AGENT);
-  const delayMs = Math.min(10_000, Math.max(settings.crawlDelayMs, facts.robotsDelayMs ?? 0));
+  const delayMs = Math.min(10_000, Math.max(settings.crawlDelayMs, facts.robotsDelayMs ?? 0, facts.throttleMs ?? 0));
   return { settings, facts, robots, userAgent, delayMs };
 }
 
 // ── Init: homepage, robots.txt, sitemaps, HTTPS ──
 
-async function initAudit(db: Kysely<Database>, audit: Audit, project: ProjectRecord, settings: AuditSettingsJson): Promise<boolean> {
+/** "retry": a temporary failure; the audit stays queued until settings.setup.retryAt. */
+type InitResult = "ready" | "failed" | "retry";
+
+async function initAudit(db: Kysely<Database>, audit: Audit, project: ProjectRecord, settings: AuditSettingsJson): Promise<InitResult> {
+  const attempts = (settings.setup?.attempts ?? 0) + 1;
+  const retryLater = async (res: RedirectResult): Promise<InitResult> => {
+    const setup = { attempts, retryAt: retryAt(attempts, retryAfterMs(res.final.headers["retry-after"])) };
+    await db.updateTable("audits").set({ settings: writeAuditSettings({ ...settings, setup }), updated_at: now() }).where("id", "=", audit.id).where("status", "=", "queued").execute();
+    return "retry";
+  };
   const userAgent = crawlerUserAgent(settings.userAgent, await siteUrl());
   // The start page: https first, then http; www / non-www redirects decide the crawled host.
   let start = settings.startUrl || `https://${project.domain}/`;
@@ -120,20 +176,28 @@ async function initAudit(db: Kysely<Database>, audit: Audit, project: ProjectRec
       start = plain;
     }
   }
+  if (isTemporary(home) && attempts < MAX_ATTEMPTS) return retryLater(home);
   if (home.final.status === null || home.loop) {
     await failAudit(audit.id, home.loop ? `The start page ${start} redirects in a loop.` : `Could not reach ${start}: ${home.final.error ?? "no answer"}`);
-    return false;
+    return "failed";
   }
   const finalUrl = normalizeUrl(home.final.url) ?? start;
   const final = new URL(finalUrl);
   if (!hostMatches(final.hostname, project.domain)) {
     await failAudit(audit.id, `The start page redirects to another site (${final.hostname}).`);
-    return false;
+    return "failed";
   }
   const origin = final.origin;
 
-  // robots.txt (rules for SearchzenBot, else *). A network error = unknown, not "missing".
+  // robots.txt (rules for SearchzenBot, else *). A network error = unknown, not "missing". While it
+  // answers 429 / 5xx its rules can't be known: like Google, don't crawl (RFC 9309, 2.3.1.4).
   const robotsRes = await fetchFollow(`${origin}/robots.txt`, { userAgent, maxBytes: 512 * 1024, accept: "text/plain,*/*;q=0.5", maxRedirects: 5 });
+  if (isTemporary(robotsRes) && attempts < MAX_ATTEMPTS) return retryLater(robotsRes);
+  const robotsStatus = robotsRes.loop || robotsRes.tooMany ? null : robotsRes.final.status;
+  if (robotsStatus !== null && (robotsStatus === 429 || robotsStatus >= 500)) {
+    await failAudit(audit.id, `robots.txt answered with an error (HTTP ${robotsStatus}), so the site was not crawled. Google also stops crawling a site while its robots.txt answers this way.`);
+    return "failed";
+  }
   let robotsTxt: SiteFacts["robotsTxt"] = null;
   let robotsText = "";
   let robotsDelayMs = 0;
@@ -184,12 +248,12 @@ async function initAudit(db: Kysely<Database>, audit: Audit, project: ProjectRec
     faviconIco,
     startRedirectedTo: finalUrl !== start ? finalUrl : null,
   };
-  const next: AuditSettingsJson = { ...settings, startUrl: start, site: facts };
+  const next: AuditSettingsJson = { ...settings, startUrl: start, site: facts, setup: undefined };
   const rules = rulesFor(next, userAgent);
   if (robotsTxt?.disallowAll || !rules.robots.allowed(pathOf(finalUrl))) {
     await db.updateTable("audits").set({ settings: writeAuditSettings(next) }).where("id", "=", audit.id).execute();
     await failAudit(audit.id, "robots.txt does not allow SearchzenBot to crawl the start page.");
-    return false;
+    return "failed";
   }
   await enqueue(db, audit.id, [{ url: finalUrl, depth: 0, foundOn: null }]);
   // Sitemap URLs have no "found on" page (that is how the analysis recognises them) and a
@@ -203,7 +267,7 @@ async function initAudit(db: Kysely<Database>, audit: Audit, project: ProjectRec
     .where("id", "=", audit.id)
     .where("status", "=", "queued")
     .execute();
-  return true;
+  return "ready";
 }
 
 // ── Fetching one page ──
@@ -214,9 +278,22 @@ interface CrawlRow {
   url_hash: string;
   depth: number;
   found_on: string | null;
+  attempts: number;
 }
 
-async function crawlPage(queued: CrawlRow, rules: Rules): Promise<{ page: CrawledPage; links: QueueItem[]; external: string[] }> {
+interface CrawlResult {
+  page: CrawledPage;
+  links: QueueItem[];
+  external: string[];
+  /** Timeout, connection error, 429 or 5xx: worth another attempt. */
+  temporary: boolean;
+  /** Retry-After of the answer, ms (0 = none). */
+  retryAfterMs: number;
+  /** The site asked to slow down (429 / 503). */
+  overloaded: boolean;
+}
+
+async function crawlPage(queued: CrawlRow, rules: Rules): Promise<CrawlResult> {
   // A sitemap URL nobody linked to (yet) counts as one click from the start page.
   const row = { ...queued, depth: queued.depth >= SITEMAP_DEPTH ? 1 : queued.depth };
   const res = await fetchFollow(row.url, {
@@ -296,7 +373,14 @@ async function crawlPage(queued: CrawlRow, rules: Rules): Promise<{ page: Crawle
       if (url && url !== row.url && crawlable(url, rules)) links.push({ url, depth: nextDepth, foundOn: row.url });
     }
   }
-  return { page, links, external: parsed?.externalLinks ?? [] };
+  return {
+    page,
+    links,
+    external: parsed?.externalLinks ?? [],
+    temporary: isTemporary(res),
+    retryAfterMs: retryAfterMs(final.headers["retry-after"]),
+    overloaded: final.status === 429 || final.status === 503,
+  };
 }
 
 async function storePage(db: Kysely<Database>, auditId: number, row: CrawlRow, page: CrawledPage): Promise<boolean> {
@@ -380,15 +464,21 @@ export async function runAuditTick(auditId: number, options: TickOptions): Promi
     const startedIn = audit.status;
     let settings = readAuditSettings(audit.settings);
     if (audit.status === "queued") {
-      if (!(await initAudit(db, audit, project, settings))) return { auditId, pages, status: "failed" };
+      if (settings.setup && settings.setup.retryAt > iso(Date.now())) {
+        // Not due yet; renewing moves the audit behind the others that wait for work.
+        token = await renew(db, auditId, token, leaseMs);
+        return { auditId, pages, status: "queued" };
+      }
+      const init = await initAudit(db, audit, project, settings);
+      if (init !== "ready") return { auditId, pages, status: init === "retry" ? "queued" : "failed" };
       audit = await db.selectFrom("audits").selectAll().where("id", "=", auditId).executeTakeFirstOrThrow();
       settings = readAuditSettings(audit.settings);
       token = await renew(db, auditId, token, leaseMs);
       if (!token) return { auditId, pages, status: audit.status };
     }
     if (audit.status === "crawling") {
-      const rules = rulesFor(settings, crawlerUserAgent(settings.userAgent, await siteUrl()));
-      const concurrency = rules.delayMs > 0 ? 1 : CONCURRENCY;
+      const userAgent = crawlerUserAgent(settings.userAgent, await siteUrl());
+      let rules = rulesFor(settings, userAgent);
       const limit = audit.pages_limit > 0 ? audit.pages_limit : settings.pageLimit;
       let externalQueued = Number(
         (await db.selectFrom("audit_queue").select((eb) => eb.fn.countAll<number>().as("n")).where("audit_id", "=", auditId).where("depth", "<", 0).executeTakeFirst())?.n ?? 0,
@@ -396,59 +486,95 @@ export async function runAuditTick(auditId: number, options: TickOptions): Promi
       let analyzing = false;
       // The first batch always runs, so every tick makes progress whatever its budget.
       for (let first = true; first || Date.now() < options.deadline; first = false) {
+        const concurrency = rules.delayMs > 0 ? 1 : CONCURRENCY;
         const crawled = await countPages(db, auditId);
+        const due = iso(Date.now());
         if (crawled >= limit) {
           // Page cap reached: the rest of the frontier is skipped.
           await db.updateTable("audit_queue").set({ state: "skipped" }).where("audit_id", "=", auditId).where("state", "=", "pending").where("depth", ">=", 0).execute();
         }
-        const rows: CrawlRow[] =
-          crawled >= limit
-            ? []
-            : await db
-                .selectFrom("audit_queue")
-                .select(["id", "url", "url_hash", "depth", "found_on"])
-                .where("audit_id", "=", auditId)
-                .where("state", "=", "pending")
-                .where("depth", ">=", 0)
-                .orderBy("depth")
-                .orderBy("id")
-                .limit(Math.min(concurrency, limit - crawled))
-                .execute();
+        const rows: CrawlRow[] = [];
+        if (crawled < limit) {
+          const pending = () => db.selectFrom("audit_queue").where("audit_id", "=", auditId).where("state", "=", "pending").where("depth", ">=", 0);
+          const columns = ["id", "url", "url_hash", "depth", "found_on", "attempts"] as const;
+          // Retries that are due go first. Those still waiting keep their place under the page cap.
+          rows.push(...(await pending().select(columns).where("retry_at", "<=", due).orderBy("retry_at").orderBy("id").limit(concurrency).execute()));
+          const retrying = Number((await pending().select((eb) => eb.fn.countAll<number>().as("n")).where("retry_at", "is not", null).executeTakeFirst())?.n ?? 0);
+          const free = Math.min(concurrency - rows.length, limit - crawled - retrying);
+          if (free > 0) rows.push(...(await pending().select(columns).where("retry_at", "is", null).orderBy("depth").orderBy("id").limit(free).execute()));
+        }
         if (!rows.length) {
           const ext = await db
             .selectFrom("audit_queue")
-            .select(["id", "url"])
+            .select(["id", "url", "attempts"])
             .where("audit_id", "=", auditId)
             .where("state", "=", "pending")
             .where("depth", "<", 0)
+            .where((eb) => eb.or([eb("retry_at", "is", null), eb("retry_at", "<=", due)]))
             .orderBy("id")
             .limit(EXTERNAL_BATCH)
             .execute();
           if (!ext.length) {
+            const waiting = await db
+              .selectFrom("audit_queue")
+              .select("retry_at")
+              .where("audit_id", "=", auditId)
+              .where("state", "=", "pending")
+              .where("retry_at", "is not", null)
+              .orderBy("retry_at")
+              .limit(1)
+              .executeTakeFirst();
+            if (waiting?.retry_at) {
+              // Only retries are left: wait when the next one is close, else leave it to a later tick.
+              token = await renew(db, auditId, token, leaseMs);
+              const wait = Math.max(0, Date.parse(waiting.retry_at) - Date.now()) + 5;
+              if (!token || wait > MAX_IDLE_WAIT_MS || Date.now() + wait >= options.deadline) break;
+              await sleep(wait);
+              continue;
+            }
             await db.updateTable("audits").set({ status: "analyzing", pages_crawled: crawled, updated_at: now() }).where("id", "=", auditId).where("status", "=", "crawling").execute();
             analyzing = true;
             break;
           }
           const results = await Promise.all(ext.map((e) => checkExternal(e.url, rules.userAgent)));
           for (let i = 0; i < ext.length; i++) {
-            await db.updateTable("audit_queue").set({ state: results[i].state, status_code: results[i].status, attempts: 1 }).where("id", "=", ext[i].id).execute();
+            const { state, status } = results[i];
+            const attempts = ext[i].attempts + 1;
+            // Only failures that would be reported are worth a retry (429 and timeouts never are).
+            const again = attempts < EXTERNAL_ATTEMPTS && (state === "failed" || (status !== null && status >= 500));
+            await db
+              .updateTable("audit_queue")
+              .set(again ? { attempts, retry_at: retryAt(attempts) } : { state, status_code: status, attempts, retry_at: null })
+              .where("id", "=", ext[i].id)
+              .execute();
           }
         } else {
           await db.updateTable("audit_queue").set((eb) => ({ attempts: eb("attempts", "+", 1) })).where("id", "in", rows.map((r) => r.id)).execute();
           const results = await Promise.all(rows.map((row) => crawlPage(row, rules)));
           let stored = 0;
           for (let i = 0; i < rows.length; i++) {
-            const { page, links, external } = results[i];
+            const { page, links, external, temporary } = results[i];
+            const attempts = rows[i].attempts + 1;
+            if (temporary && attempts < MAX_ATTEMPTS) {
+              await db.updateTable("audit_queue").set({ retry_at: retryAt(attempts, results[i].retryAfterMs) }).where("id", "=", rows[i].id).execute();
+              continue;
+            }
             if (await storePage(db, auditId, rows[i], page)) stored++;
             await enqueue(db, auditId, links);
             if (externalQueued < EXTERNAL_SAMPLE && external.length) {
               const sample = external.slice(0, EXTERNAL_SAMPLE - externalQueued).map((url) => ({ url, depth: -1, foundOn: rows[i].url }));
               externalQueued += await enqueue(db, auditId, sample);
             }
-            await db.updateTable("audit_queue").set({ state: "done" }).where("id", "=", rows[i].id).execute();
+            await db.updateTable("audit_queue").set({ state: "done", retry_at: null }).where("id", "=", rows[i].id).execute();
           }
           pages += stored;
           if (stored) await incrementUsage(project.userId, { auditPages: stored });
+          const throttleMs = nextThrottle(rules.facts.throttleMs ?? 0, results.some((r) => r.overloaded));
+          if (throttleMs !== (rules.facts.throttleMs ?? 0)) {
+            settings = { ...settings, site: { ...rules.facts, throttleMs } };
+            rules = rulesFor(settings, userAgent);
+            await db.updateTable("audits").set({ settings: writeAuditSettings(settings) }).where("id", "=", auditId).execute();
+          }
           await db.updateTable("audits").set({ pages_crawled: crawled + stored, updated_at: now() }).where("id", "=", auditId).execute();
         }
         token = await renew(db, auditId, token, leaseMs);

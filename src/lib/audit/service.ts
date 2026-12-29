@@ -5,7 +5,7 @@ import type { Audit } from "@/lib/db/schema";
 import { getEntitlementsForUserId } from "@/lib/plans";
 import { getProject } from "@/lib/projects";
 import { checkQuotaAlerts } from "@/lib/alerts/quota";
-import { getUsage, hasAuditQuota, incrementUsage } from "@/lib/usage";
+import { getUsage, hasAuditQuota, incrementUsage, usageMonth } from "@/lib/usage";
 import { effectivePageLimit, parseJson, parseJsonList } from "@/seo/normalize";
 import type { AuditStatus, AuditSummary, AuditTrigger, CrawlSettings, IssueCategory, Severity } from "@/seo/types";
 import { categoryOf, compareCodes, severityOf, SITE_CHECK_CODES } from "./checks";
@@ -76,7 +76,8 @@ export async function startAudit(projectId: number, trigger: AuditTrigger): Prom
     await db.deleteFrom("audits").where("id", "=", auditId).execute();
     return { ok: false, error: "running", auditId: now2[0].id };
   }
-  await incrementUsage(project.userId, { audits: 1 });
+  // Counted in the month of created_at: failAudit() gives it back in that month.
+  await incrementUsage(project.userId, { audits: 1 }, usageMonth(Date.parse(ts)));
   if (entitlements.maxAuditsMonthly > 0) await checkQuotaAlerts(project.userId, "audits", (await getUsage(project.userId)).audits, entitlements.maxAuditsMonthly);
   return { ok: true, auditId };
 }
