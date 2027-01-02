@@ -168,7 +168,8 @@ export function SelectAll({ form, label }: { form: string; label: string }) {
 
 /**
  * Buttons for bulk actions on rows selected with checkboxes (form="<id>"). Shows the
- * action's result and refreshes the page on success.
+ * action's result and refreshes the page on success. While the action runs the buttons are
+ * disabled and the previous result is hidden; children can show progress with useFormStatus.
  */
 export function BulkForm({
   id,
@@ -183,12 +184,14 @@ export function BulkForm({
   children: ReactNode;
   className?: string;
 }) {
-  const [state, formAction] = useRefreshingAction(action);
+  const [state, formAction, pending] = useRefreshingAction(action);
   return (
-    <form id={id} action={formAction} className={cn("flex flex-wrap items-center gap-2", className)}>
+    <form id={id} action={formAction} aria-busy={pending} className={cn("flex flex-wrap items-center gap-2", className)}>
       <HiddenFields fields={fields} />
-      {children}
-      {state.error ? (
+      <fieldset disabled={pending} className="contents">
+        {children}
+      </fieldset>
+      {pending ? null : state.error ? (
         <span role="alert" className="text-xs text-red-600 dark:text-red-400">
           {state.error}
         </span>

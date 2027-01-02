@@ -1,13 +1,15 @@
 "use client";
 
 import { useRef } from "react";
-import { Pause, Play, RefreshCw, Tag, Trash } from "lucide-react";
+import { useFormStatus } from "react-dom";
+import { LoaderCircle, Pause, Play, RefreshCw, Tag, Trash } from "lucide-react";
 import { addKeywordsAction, bulkKeywordsAction, updateKeywordAction } from "@/app/actions/dashboard/keywords";
 import { BulkForm, useRefreshingAction } from "@/components/dashboard/client-kit";
 import { buttonClass } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { FormMessage, SubmitButton } from "@/components/ui/form";
 import { useT } from "@/lib/i18n/client";
+import { plural } from "@/lib/i18n/messages";
 import { cn } from "@/lib/utils";
 
 interface Option {
@@ -105,6 +107,31 @@ export function AddKeywordsForm({
   );
 }
 
+/** "Check now" button: a check can take a while, so it shows that it is running. */
+function CheckNowButton({ className }: { className: string }) {
+  const t = useT();
+  const { pending, data } = useFormStatus();
+  const checking = pending && data.get("op") === "check";
+  return (
+    <button type="submit" name="op" value="check" className={className}>
+      {checking ? <LoaderCircle className="animate-spin" aria-hidden /> : <RefreshCw aria-hidden />}
+      {checking ? t("rank.bulk.checking") : t("rank.bulk.check")}
+    </button>
+  );
+}
+
+/** Status line under the bulk buttons while keywords are being checked. */
+function CheckNowStatus() {
+  const t = useT();
+  const { pending, data } = useFormStatus();
+  const count = pending && data.get("op") === "check" ? data.getAll("ids").length : 0;
+  return (
+    <span role="status" className={cn("text-xs text-primary", count > 0 && "basis-full")}>
+      {count > 0 ? plural(t, "rank.checkingCount", count) : null}
+    </span>
+  );
+}
+
 /**
  * Bulk actions for keywords selected with the row checkboxes (form="kw-bulk"): check now,
  * pause, resume, set tags, delete.
@@ -115,12 +142,7 @@ export function KeywordBulkBar({ formId, projectId, canCheck }: { formId: string
   return (
     <BulkForm id={formId} action={bulkKeywordsAction} fields={{ project_id: projectId }} className="gap-2">
       <span className="text-xs text-muted">{t("rank.bulk.label")}</span>
-      {canCheck ? (
-        <button type="submit" name="op" value="check" className={btn}>
-          <RefreshCw aria-hidden />
-          {t("rank.bulk.check")}
-        </button>
-      ) : null}
+      {canCheck ? <CheckNowButton className={btn} /> : null}
       <button type="submit" name="op" value="pause" className={btn}>
         <Pause aria-hidden />
         {t("rank.bulk.pause")}
@@ -151,6 +173,7 @@ export function KeywordBulkBar({ formId, projectId, canCheck }: { formId: string
         <Trash aria-hidden />
         {t("rank.bulk.delete")}
       </button>
+      <CheckNowStatus />
     </BulkForm>
   );
 }
