@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { MESSAGES, type MessageKey, type Translator } from "@/lib/i18n/messages";
 import { cn } from "@/lib/utils";
 import { scoreGrade } from "@/seo/normalize";
-import type { AuditStatus, IssueCategory, Severity } from "@/seo/types";
+import type { AuditIssueDetails, AuditIssueLink, AuditStatus, IssueCategory, Severity } from "@/seo/types";
 
 /** Server-safe building blocks of the site audit pages (no client JS). */
 
@@ -149,18 +149,60 @@ function detailValue(key: string, value: string | number | boolean, locale: stri
   return <bdi dir="auto">{String(value)}</bdi>;
 }
 
-/** The facts stored with an issue ("Status 404 · Target https://…"). */
-export function IssueDetails({ details, t, locale }: { details: Record<string, string | number | boolean>; t: Translator; locale: string }) {
-  const entries = DETAIL_KEYS.filter((k) => details[k] !== undefined && details[k] !== "");
-  if (!entries.length) return null;
+/** A labelled list of URLs under an issue: the links to fix, or the pages where a broken URL is linked. */
+function IssueUrls({ label, links, more, note }: { label: string; links: AuditIssueLink[]; more?: string; note?: string }) {
   return (
-    <span className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted">
-      {entries.map((k) => (
-        <span key={k} className="min-w-0">
-          {t(`audit.detail.${k}`)}: <span className="text-ink">{detailValue(k, details[k], locale)}</span>
-        </span>
-      ))}
-    </span>
+    <div className="text-xs text-muted">
+      <p className="font-medium">{label}</p>
+      <ul className="mt-0.5 space-y-0.5 border-s-2 border-line ps-2.5">
+        {links.map((l) => (
+          <li key={l.url} className="min-w-0">
+            <a href={l.url} target="_blank" rel="noopener noreferrer nofollow" className="text-ink hover:text-primary hover:underline">
+              <UrlText url={l.url} />
+            </a>
+            {l.status !== undefined ? <bdi className="ms-1.5 whitespace-nowrap tabular-nums">({l.status})</bdi> : null}
+          </li>
+        ))}
+        {note ? <li>{note}</li> : null}
+        {more ? <li>{more}</li> : null}
+      </ul>
+    </div>
+  );
+}
+
+/** The facts stored with an issue ("Status 404 · Target https://…"), the links to fix and where the URL was found. */
+export function IssueDetails({ details, t, locale }: { details: AuditIssueDetails; t: Translator; locale: string }) {
+  // Audits made before these lists were stored only have the first link (`url`, `status`).
+  const links = (Array.isArray(details.links) ? details.links : []) as AuditIssueLink[];
+  const foundOn = (Array.isArray(details.foundOn) ? details.foundOn : []) as string[];
+  const entries = DETAIL_KEYS.flatMap((k) => {
+    const v = details[k];
+    if (v === undefined || v === "" || Array.isArray(v) || (links.length && (k === "url" || k === "status"))) return [];
+    return [[k, v] as const];
+  });
+  const more = (total: unknown, shown: number) => (Number(total) > shown ? t("audit.issues.more", { n: (Number(total) - shown).toLocaleString(locale) }) : undefined);
+  if (!entries.length && !links.length && !foundOn.length && !details.inSitemap) return null;
+  return (
+    <div className="space-y-1.5">
+      {entries.length ? (
+        <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted">
+          {entries.map(([k, v]) => (
+            <span key={k} className="min-w-0">
+              {t(`audit.detail.${k}`)}: <span className="text-ink">{detailValue(k, v, locale)}</span>
+            </span>
+          ))}
+        </div>
+      ) : null}
+      {links.length ? <IssueUrls label={t("audit.detail.links")} links={links} more={more(details.count, links.length)} /> : null}
+      {foundOn.length || details.inSitemap ? (
+        <IssueUrls
+          label={t("audit.detail.foundOn")}
+          links={foundOn.map((url) => ({ url }))}
+          more={more(details.foundOnCount, foundOn.length)}
+          note={details.inSitemap ? t("audit.detail.sitemap") : undefined}
+        />
+      ) : null}
+    </div>
   );
 }
 

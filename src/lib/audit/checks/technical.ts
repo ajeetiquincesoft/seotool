@@ -1,5 +1,5 @@
 import type { AuditCheck } from "@/seo/types";
-import { htmlOk, indexable, pageCheck, siteCheck } from "./helpers";
+import { htmlOk, indexable, linkDetails, pageCheck, siteCheck } from "./helpers";
 
 /** Performance, technical markup and social sharing tags. */
 
@@ -18,7 +18,7 @@ export const PERFORMANCE_CHECKS: AuditCheck[] = [
 export const TECHNICAL_CHECKS: AuditCheck[] = [
   pageCheck("viewport_missing", "warning", "technical", (p) => htmlOk(p) && !p.viewport),
   pageCheck("lang_missing", "notice", "technical", (p) => htmlOk(p) && !p.lang),
-  pageCheck("mixed_content", "warning", "technical", (p) => htmlOk(p) && p.mixedContent.length > 0 && { count: p.mixedContent.length, url: p.mixedContent[0] }),
+  pageCheck("mixed_content", "warning", "technical", (p) => htmlOk(p) && linkDetails(p.mixedContent.map((url) => ({ url })))),
   pageCheck("jsonld_invalid", "warning", "technical", (p) => htmlOk(p) && p.jsonLd.some((j) => !j.valid) && { count: p.jsonLd.filter((j) => !j.valid).length }),
   pageCheck("no_structured_data", "notice", "technical", (p) => indexable(p) && p.jsonLd.length === 0),
   siteCheck("favicon_missing", "notice", "technical", (ctx) => {

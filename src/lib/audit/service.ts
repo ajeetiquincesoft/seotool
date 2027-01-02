@@ -7,7 +7,7 @@ import { getProject } from "@/lib/projects";
 import { checkQuotaAlerts } from "@/lib/alerts/quota";
 import { getUsage, hasAuditQuota, incrementUsage, usageMonth } from "@/lib/usage";
 import { effectivePageLimit, parseJson, parseJsonList } from "@/seo/normalize";
-import type { AuditStatus, AuditSummary, AuditTrigger, CrawlSettings, IssueCategory, Severity } from "@/seo/types";
+import type { AuditIssueDetails, AuditIssueLink, AuditStatus, AuditSummary, AuditTrigger, CrawlSettings, IssueCategory, Severity } from "@/seo/types";
 import { categoryOf, compareCodes, severityOf, SITE_CHECK_CODES } from "./checks";
 import { ACTIVE_STATUSES, DEFAULT_MAX_DEPTH, emptySummaryJson, readAuditSettings, readSummary, toCrawledPage, writeAuditSettings, type AuditDiff } from "./store";
 import type { CrawledPage } from "./types";
@@ -266,7 +266,7 @@ export interface AuditIssueItem {
   /** null for site-wide issues. */
   pageId: number | null;
   url: string | null;
-  details: Record<string, string | number | boolean>;
+  details: AuditIssueDetails;
   /** Not present in the previous audit (null when there is no previous audit). */
   isNew: boolean | null;
 }
@@ -312,7 +312,7 @@ export async function listAuditIssues(auditId: number, filters: IssueFilters = {
     category: categoryOf(r.code),
     pageId: r.page_id,
     url: r.url ?? null,
-    details: parseJson(r.details) as Record<string, string | number | boolean>,
+    details: parseJson(r.details) as AuditIssueDetails,
     isNew: otherKeys && change !== "fixed" ? !otherKeys.has(issueKey(r.code, r.url ?? null)) : null,
   }));
   if (filters.category) items = items.filter((i) => i.category === filters.category);
@@ -449,7 +449,7 @@ export interface AuditPageDetail {
   id: number;
   auditId: number;
   page: CrawledPage;
-  issues: Array<{ code: string; severity: Severity; category: IssueCategory; details: Record<string, string | number | boolean> }>;
+  issues: Array<{ code: string; severity: Severity; category: IssueCategory; details: AuditIssueDetails }>;
   /** Some pages linking here (up to 20). */
   linkedFrom: Array<{ id: number; url: string }>;
   fetchedAt: string;
@@ -477,7 +477,7 @@ export async function getAuditPageDetail(auditId: number, pageId: number): Promi
     auditId,
     page: toCrawledPage(row),
     issues: issues
-      .map((i) => ({ code: i.code, severity: severityOf(i.code), category: categoryOf(i.code), details: parseJson(i.details) as Record<string, string | number | boolean> }))
+      .map((i) => ({ code: i.code, severity: severityOf(i.code), category: categoryOf(i.code), details: parseJson(i.details) as AuditIssueDetails }))
       .sort((a, b) => compareCodes(a.code, b.code)),
     linkedFrom,
     fetchedAt: row.fetched_at,
@@ -495,11 +495,13 @@ export function csvCell(value: unknown): string {
 
 const csvLine = (cells: unknown[]) => cells.map(csvCell).join(",");
 
-/** All issues of an audit as CSV (code, severity, category, URL, details, new). */
+/** All issues of an audit as CSV (code, severity, category, URL, details, new, links to fix, pages linking to the URL). */
 export async function issuesCsv(auditId: number): Promise<string> {
   const { issues } = await listAuditIssues(auditId, { limit: 5000 });
-  const lines = [csvLine(["code", "severity", "category", "url", "details", "new"])];
+  const lines = [csvLine(["code", "severity", "category", "url", "details", "new", "problem_links", "found_on"])];
   for (const i of issues) {
+    const links = (Array.isArray(i.details.links) ? i.details.links : []) as AuditIssueLink[];
+    const foundOn = (Array.isArray(i.details.foundOn) ? i.details.foundOn : []) as string[];
     lines.push(
       csvLine([
         i.code,
@@ -507,9 +509,12 @@ export async function issuesCsv(auditId: number): Promise<string> {
         i.category,
         i.url ?? "(site)",
         Object.entries(i.details)
+          .filter(([, v]) => !Array.isArray(v))
           .map(([k, v]) => `${k}=${v}`)
           .join("; "),
         i.isNew === null ? "" : i.isNew ? "yes" : "no",
+        links.map((l) => (l.status === undefined ? l.url : `${l.url} (${l.status})`)).join(" | "),
+        foundOn.length ? foundOn.join(" | ") : i.details.inSitemap ? "(sitemap)" : "",
       ]),
     );
   }

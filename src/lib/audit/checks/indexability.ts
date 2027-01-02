@@ -1,6 +1,6 @@
 import type { AuditCheck } from "@/seo/types";
 import { sameDocument } from "../url";
-import { canonicalElsewhere, effectiveStatus, htmlOk, isNofollow, isNoindex, pageCheck, siteCheck } from "./helpers";
+import { canonicalElsewhere, effectiveStatus, htmlOk, isNofollow, isNoindex, linkDetails, pageCheck, siteCheck } from "./helpers";
 
 /** Can search engines reach and index the pages: status codes, redirects, HTTPS, robots, canonicals, sitemaps, hreflang. */
 
@@ -65,6 +65,6 @@ export const INDEXABILITY_CHECKS: AuditCheck[] = [
       if (!target || !htmlOk(target)) continue;
       if (!target.hreflang.some((h) => h.href && sameDocument(h.href, p.url))) missing.push(alt.href);
     }
-    return missing.length > 0 && { count: missing.length, url: missing[0] };
+    return linkDetails(missing.map((url) => ({ url })));
   }),
 ];

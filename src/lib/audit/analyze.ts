@@ -9,6 +9,7 @@ import { healthScore } from "@/seo/normalize";
 import type { AuditSummary, Severity } from "@/seo/types";
 import { AUDIT_CHECKS } from "./checks";
 import { dupKey, indexable } from "./checks/helpers";
+import { linkSources, sourceDetails } from "./sources";
 import { ACTIVE_STATUSES, readAuditSettings, toCrawledPage, type AuditDiff } from "./store";
 import type { CrawledPage, SiteContext } from "./types";
 
@@ -78,28 +79,14 @@ export async function analyzeAudit(auditId: number): Promise<void> {
   const pages = rows.map(toCrawledPage);
   const byUrl = new Map(pages.map((p, i) => [p.url, i]));
 
-  // Inlinks: distinct crawled HTML pages linking to a page (self-links excluded). A link to a
-  // redirecting URL also counts for the redirect's target, so it isn't reported as an orphan.
-  const inlinks = new Array<number>(pages.length).fill(0);
-  for (const page of pages) {
-    if (!page.isHtml) continue;
-    const targets = new Set<number>();
-    for (const link of page.internalLinks) {
-      const j = byUrl.get(link);
-      if (j === undefined || link === page.url) continue;
-      targets.add(j);
-      const target = pages[j];
-      if (target.redirects.length && !target.redirectLoop) {
-        const k = byUrl.get(target.finalUrl);
-        if (k !== undefined && target.finalUrl !== page.url) targets.add(k);
-      }
-    }
-    for (const j of targets) inlinks[j]++;
-  }
+  // Pages linking to each page: the inlink counts, and where to find the links to a broken URL.
+  const sources = linkSources(pages, byUrl);
+  const discovered = await db.selectFrom("audit_queue").select(["url", "found_on"]).where("audit_id", "=", auditId).where("depth", ">=", 0).where("found_on", "is not", null).execute();
+  const discoveredOn = new Map(discovered.map((q) => [q.url, q.found_on]));
   const startIndex = Math.max(0, rows.findIndex((r) => Number(r.depth) === 0));
   const depths = clickDepths(pages, byUrl, startIndex);
   pages.forEach((p, i) => {
-    p.inlinks = inlinks[i];
+    p.inlinks = sources[i].length;
     p.depth = depths.get(i) ?? p.depth;
   });
 
@@ -159,7 +146,11 @@ export async function analyzeAudit(auditId: number): Promise<void> {
         const list = !found ? [] : Array.isArray(found) ? found : [found];
         if (!list.length) return;
         // One issue per page and code; extra findings are counted in the details.
-        const details = { ...(list[0].details ?? {}), ...(list.length > 1 ? { count: list.length } : {}) };
+        const details = {
+          ...(list[0].details ?? {}),
+          ...(list.length > 1 ? { count: list.length } : {}),
+          ...sourceDetails(check.code, page, sources[i].map((j) => pages[j].url), discoveredOn.get(page.url)),
+        };
         issues.push({ pageIndex: i, code: check.code, severity: check.severity, details: JSON.stringify(details) });
         codesByPage[i].push(check.code);
       });

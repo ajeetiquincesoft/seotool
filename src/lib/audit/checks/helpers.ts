@@ -1,9 +1,17 @@
-import type { AuditCheck, AuditIssueFinding, IssueCategory, Severity } from "@/seo/types";
+import type { AuditCheck, AuditIssueDetails, AuditIssueFinding, AuditIssueLink, IssueCategory, Severity } from "@/seo/types";
 import type { CrawledPage, SiteContext } from "../types";
 
-/** Facts stored with an issue (shown next to the affected page). */
-export type Details = Record<string, string | number | boolean>;
-type Result = Details | boolean | null | undefined;
+/** Problem links stored with an issue (`count` has the total). */
+export const MAX_ISSUE_LINKS = 10;
+
+/** Details of an issue caused by links on the page: the count, the first link and the list of links to fix. */
+export function linkDetails(links: AuditIssueLink[]): AuditIssueDetails | false {
+  if (!links.length) return false;
+  const { url, status } = links[0];
+  return { count: links.length, url, ...(status === undefined ? {} : { status }), links: links.slice(0, MAX_ISSUE_LINKS) };
+}
+
+type Result = AuditIssueDetails | boolean | null | undefined;
 
 const finding = (code: string, r: Result): AuditIssueFinding | null => (r ? (r === true ? { code } : { code, details: r }) : null);
 

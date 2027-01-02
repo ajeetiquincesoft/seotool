@@ -2,6 +2,7 @@ import "server-only";
 import type { Insertable, Kysely } from "kysely";
 import { AUDIT_CHECKS } from "../audit/checks";
 import { dupKey, indexable } from "../audit/checks/helpers";
+import { linkSources, sourceDetails } from "../audit/sources";
 import type { AuditDiff } from "../audit/store";
 import type { AuditSettingsJson, CrawledPage, SiteContext, SiteFacts } from "../audit/types";
 import { urlHash } from "../audit/url";
@@ -687,22 +688,7 @@ interface Analysis {
 /** The analysis of src/lib/audit/analyze.ts (inlinks, click depth, every check, summary, score) in memory. */
 function analyzePages(pages: CrawledPage[], facts: SiteFacts, startUrl: string, externalStatus: Map<string, number | null>): Analysis {
   const byUrl = new Map(pages.map((p, i) => [p.url, i]));
-  const inlinks = new Array<number>(pages.length).fill(0);
-  for (const page of pages) {
-    if (!page.isHtml) continue;
-    const targets = new Set<number>();
-    for (const link of page.internalLinks) {
-      const j = byUrl.get(link);
-      if (j === undefined || link === page.url) continue;
-      targets.add(j);
-      const target = pages[j];
-      if (target.redirects.length && !target.redirectLoop) {
-        const k = byUrl.get(target.finalUrl);
-        if (k !== undefined && target.finalUrl !== page.url) targets.add(k);
-      }
-    }
-    for (const j of targets) inlinks[j]++;
-  }
+  const sources = linkSources(pages, byUrl);
   const startIndex = Math.max(0, byUrl.get(startUrl) ?? 0);
   const dist = new Map<number, number>([[startIndex, 0]]);
   const queue: number[] = [startIndex];
@@ -726,7 +712,7 @@ function analyzePages(pages: CrawledPage[], facts: SiteFacts, startUrl: string, 
     }
   }
   pages.forEach((p, i) => {
-    p.inlinks = inlinks[i];
+    p.inlinks = sources[i].length;
     p.depth = dist.get(i) ?? 10;
   });
   const dupMap = (value: (p: CrawledPage) => string | null | undefined) => {
@@ -766,7 +752,11 @@ function analyzePages(pages: CrawledPage[], facts: SiteFacts, startUrl: string, 
       pages.forEach((page, i) => {
         const list = asList(check.test!(page, ctx));
         if (!list.length) return;
-        const details = { ...(list[0].details ?? {}), ...(list.length > 1 ? { count: list.length } : {}) };
+        const details = {
+          ...(list[0].details ?? {}),
+          ...(list.length > 1 ? { count: list.length } : {}),
+          ...sourceDetails(check.code, page, sources[i].map((j) => pages[j].url)),
+        };
         issues.push({ pageIndex: i, code: check.code, severity: check.severity, details: JSON.stringify(details) });
         codesByPage[i].push(check.code);
       });

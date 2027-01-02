@@ -291,10 +291,19 @@ export interface AuditContext {
   statusByUrl: Map<string, number | null>;
 }
 
+/** A link that causes an issue and the status it answered with. */
+export interface AuditIssueLink {
+  url: string;
+  status?: number | string;
+}
+
+/** Facts stored with an issue. `links`: the links to fix on the page; `foundOn`: pages that link to the URL. */
+export type AuditIssueDetails = Record<string, string | number | boolean | string[] | AuditIssueLink[]>;
+
 export interface AuditIssueFinding {
   code: IssueCode;
   /** Facts for the message (length, target URL…). */
-  details?: Record<string, string | number | boolean>;
+  details?: AuditIssueDetails;
 }
 
 /** One check of the audit registry. */

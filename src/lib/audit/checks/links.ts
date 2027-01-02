@@ -1,5 +1,5 @@
-import type { AuditCheck } from "@/seo/types";
-import { effectiveStatus, htmlOk, isBroken, pageCheck } from "./helpers";
+import type { AuditCheck, AuditIssueLink } from "@/seo/types";
+import { effectiveStatus, htmlOk, isBroken, linkDetails, pageCheck } from "./helpers";
 
 /** Links and URLs: broken links, links to redirects, link counts, URL hygiene and site structure. */
 
@@ -13,36 +13,24 @@ const externalBroken = (status: number | null | undefined) => status === null ||
 export const LINK_CHECKS: AuditCheck[] = [
   pageCheck("broken_internal_link", "critical", "links", (p, ctx) => {
     if (!htmlOk(p)) return false;
-    let count = 0;
-    let first = "";
-    let firstStatus: number | string = "";
+    const broken: AuditIssueLink[] = [];
     for (const link of p.internalLinks) {
       const status = effectiveStatus(ctx, link);
       if (status === undefined || !isBroken(status)) continue;
-      if (!count) {
-        first = link;
-        firstStatus = status ?? "error";
-      }
-      count++;
+      broken.push({ url: link, status: status ?? "error" });
     }
-    return count > 0 && { count, url: first, status: firstStatus };
+    return linkDetails(broken);
   }),
   pageCheck("broken_external_link", "warning", "links", (p, ctx) => {
     if (!htmlOk(p)) return false;
-    let count = 0;
-    let first = "";
-    let firstStatus: number | string = "";
+    const broken: AuditIssueLink[] = [];
     for (const link of p.externalLinks) {
       if (!ctx.externalStatus.has(link)) continue;
       const status = ctx.externalStatus.get(link);
       if (!externalBroken(status)) continue;
-      if (!count) {
-        first = link;
-        firstStatus = status ?? "error";
-      }
-      count++;
+      broken.push({ url: link, status: status ?? "error" });
     }
-    return count > 0 && { count, url: first, status: firstStatus };
+    return linkDetails(broken);
   }),
   pageCheck("internal_redirect_link", "notice", "links", (p, ctx) => {
     if (!htmlOk(p)) return false;
@@ -50,7 +38,7 @@ export const LINK_CHECKS: AuditCheck[] = [
       const page = ctx.pagesByUrl.get(l);
       return page && page.redirects.length > 0;
     });
-    return targets.length > 0 && { count: targets.length, url: targets[0] };
+    return linkDetails(targets.map((url) => ({ url })));
   }),
   pageCheck("too_many_links", "notice", "links", (p) => htmlOk(p) && p.linksTotal > MAX_LINKS && { count: p.linksTotal }),
   pageCheck("url_uppercase", "notice", "links", (p) => htmlOk(p) && /[A-Z]/.test(new URL(p.url).pathname)),

@@ -121,6 +121,7 @@ src/
     robots.ts, sitemap.ts  robots.txt (RFC 9309 matching, Crawl-delay) and sitemap reader
     parse.ts               Dependency-free HTML extractor (no DOM, no parser library)
     checks/                The 57 checks (indexability, content, links, technical/performance/social)
+    sources.ts             Pages linking to each URL ("Found on" of broken and untidy URLs)
     analyze.ts             Inlinks, click depth, issues, healthScore(), diff with the previous audit,
                            audit alerts, retention (last 10 finished audits keep pages and issues)
     service.ts, store.ts   Start / cancel / status, issue and page lists, CSV exports
