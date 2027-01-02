@@ -396,8 +396,6 @@ export const MAX_COMPETITORS = 5;
 export const MAX_ALERT_RULES = 10;
 export const MAX_CRAWL_DELAY_MS = 10_000;
 export const MAX_SKIP_LINK_DOMAINS = 20;
-/** LinkedIn blocks crawlers and hides profiles from signed-out visitors, so its links can't be checked. */
-export const DEFAULT_SKIP_LINK_DOMAINS = ["linkedin.com"];
 
 export const DEFAULT_PROJECT_SETTINGS: ProjectSettings = {
   country: "US",
@@ -411,7 +409,7 @@ export const DEFAULT_PROJECT_SETTINGS: ProjectSettings = {
   crawlDelayMs: 0,
   includePatterns: [],
   excludePatterns: [],
-  skipLinkDomains: DEFAULT_SKIP_LINK_DOMAINS,
+  skipLinkDomains: [],
   userAgent: "bot",
   alertRules: [{ type: "enters_top", top: 10 }, { type: "leaves_top", top: 10 }],
   alertChannelIds: [],
@@ -505,8 +503,7 @@ export function normalizeProjectSettings(input: unknown, domain = ""): ProjectSe
     crawlDelayMs: int(o.crawlDelayMs, d.crawlDelayMs, 0, MAX_CRAWL_DELAY_MS),
     includePatterns: list(o.includePatterns, 20, normalizePattern),
     excludePatterns: list(o.excludePatterns, 20, normalizePattern),
-    // Projects saved before this setting existed get the default; an emptied list stays empty.
-    skipLinkDomains: o.skipLinkDomains === undefined ? [...d.skipLinkDomains] : list(o.skipLinkDomains, MAX_SKIP_LINK_DOMAINS, normalizeDomain),
+    skipLinkDomains: list(o.skipLinkDomains, MAX_SKIP_LINK_DOMAINS, normalizeDomain),
     userAgent: oneOf(USER_AGENT_MODES, o.userAgent, d.userAgent),
     alertRules: o.alertRules === undefined ? d.alertRules.map((r) => ({ ...r })) : normalizeAlertRules(o.alertRules),
     alertChannelIds: idList(o.alertChannelIds, 20),

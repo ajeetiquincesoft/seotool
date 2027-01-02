@@ -1174,7 +1174,7 @@ export const MESSAGES = {
   "audit.issue.broken_internal_link.help": "The page links to pages of your site that return an error or don't load.",
   "audit.issue.broken_internal_link.fix": "Update or remove the links, or redirect the broken URLs to working pages.",
   "audit.issue.broken_external_link": "Broken external links",
-  "audit.issue.broken_external_link.help": "The page links to other websites that return 404, 410 or a server error, or no longer exist. (A sample of external links is checked. Sites on the project's skip list, such as LinkedIn, are not checked.)",
+  "audit.issue.broken_external_link.help": "The page links to other websites that return 404, 410 or a server error, or no longer exist. (A sample of external links is checked. Websites on the skip list in the project settings are not checked.)",
   "audit.issue.broken_external_link.fix": "Replace the links with working sources or remove them.",
   "audit.issue.internal_redirect_link": "Links to redirects",
   "audit.issue.internal_redirect_link.help": "The page links to URLs of your site that redirect, which adds a hop for visitors and crawlers.",

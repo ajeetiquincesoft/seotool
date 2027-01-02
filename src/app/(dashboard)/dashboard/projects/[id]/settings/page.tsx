@@ -178,7 +178,7 @@ export default async function ProjectSettingsPage({ params }: Props) {
               <Textarea id="ps-exclude" name="excludePatterns" defaultValue={s.excludePatterns.join("\n")} rows={3} dir="ltr" placeholder={"/cart\n/*?sort="} className="font-mono text-[13px]" />
             </Field>
             <Field label={t("ps.audit.skipLinks")} htmlFor="ps-skip-links" hint={t("ps.audit.skipLinksHint")} className="sm:col-span-2">
-              <Textarea id="ps-skip-links" name="skipLinkDomains" defaultValue={s.skipLinkDomains.join("\n")} rows={3} dir="ltr" placeholder="linkedin.com" className="font-mono text-[13px]" />
+              <Textarea id="ps-skip-links" name="skipLinkDomains" defaultValue={s.skipLinkDomains.join("\n")} rows={3} dir="ltr" placeholder="example.com" className="font-mono text-[13px]" />
             </Field>
           </div>
         </SettingsSection>
