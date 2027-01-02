@@ -47,6 +47,7 @@ export async function startAudit(projectId: number, trigger: AuditTrigger): Prom
     crawlDelayMs: project.settings.crawlDelayMs,
     includePatterns: project.settings.includePatterns,
     excludePatterns: project.settings.excludePatterns,
+    skipLinkDomains: project.settings.skipLinkDomains,
     userAgent: project.settings.userAgent,
   };
   const ts = now();

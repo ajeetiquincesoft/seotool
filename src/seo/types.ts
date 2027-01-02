@@ -83,6 +83,8 @@ export interface ProjectSettings {
   includePatterns: string[];
   /** Never crawl URLs whose path matches one of these ("*" wildcard). */
   excludePatterns: string[];
+  /** External links to these domains (and their subdomains) are not checked. */
+  skipLinkDomains: string[];
   userAgent: UserAgentMode;
   /** Rank alert rules (up to 10). */
   alertRules: AlertRule[];
@@ -103,6 +105,7 @@ export interface CrawlSettings {
   crawlDelayMs: number;
   includePatterns: string[];
   excludePatterns: string[];
+  skipLinkDomains: string[];
   userAgent: UserAgentMode;
 }
 

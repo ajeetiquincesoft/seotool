@@ -14,7 +14,7 @@ import { parseRobots, robotsLooksValid, robotsMatcher, ROBOTS_AGENT, type Robots
 import { readSitemaps } from "./sitemap";
 import { ACTIVE_STATUSES, countPages, enqueue, readAuditSettings, serializePage, SITEMAP_DEPTH, writeAuditSettings, type QueueItem } from "./store";
 import type { AuditSettingsJson, CrawledPage, SiteFacts, TickResult } from "./types";
-import { isSameSite, normalizeUrl, pathOf } from "./url";
+import { isSameSite, normalizeUrl, pathOf, shouldCheckLink } from "./url";
 
 /**
  * The resumable crawler. An audit's frontier lives in audit_queue, so the crawl runs in short
@@ -562,7 +562,10 @@ export async function runAuditTick(auditId: number, options: TickOptions): Promi
             if (await storePage(db, auditId, rows[i], page)) stored++;
             await enqueue(db, auditId, links);
             if (externalQueued < EXTERNAL_SAMPLE && external.length) {
-              const sample = external.slice(0, EXTERNAL_SAMPLE - externalQueued).map((url) => ({ url, depth: -1, foundOn: rows[i].url }));
+              const sample = external
+                .filter((url) => shouldCheckLink(url, rules.settings.skipLinkDomains))
+                .slice(0, EXTERNAL_SAMPLE - externalQueued)
+                .map((url) => ({ url, depth: -1, foundOn: rows[i].url }));
               externalQueued += await enqueue(db, auditId, sample);
             }
             await db.updateTable("audit_queue").set({ state: "done", retry_at: null }).where("id", "=", rows[i].id).execute();

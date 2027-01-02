@@ -25,7 +25,7 @@ import {
   int,
   MAX_ALERT_RULES,
   MAX_COMPETITORS,
-  MAX_CRAWL_DELAY_MS,
+  MAX_CRAWL_DELAY_MS, MAX_SKIP_LINK_DOMAINS,
   normalizeAlertRules,
   normalizeColor,
   normalizeCountry,
@@ -150,12 +150,17 @@ export async function saveProjectSettingsAction(_prev: FormState, formData: Form
       if (include.length > 20 || exclude.length > 20) return { error: t("ps.err.patterns") };
       const bad = [...include, ...exclude].find((p) => !normalizePattern(p));
       if (bad) return { error: t("ps.err.pattern", { value: bad }) };
+      const skip = lines(formData.get("skipLinkDomains"));
+      if (skip.length > MAX_SKIP_LINK_DOMAINS) return { error: t("ps.err.skipLinksMax", { n: MAX_SKIP_LINK_DOMAINS }) };
+      const badDomain = skip.find((d) => !normalizeDomain(d));
+      if (badDomain) return { error: t("ps.err.competitor", { value: badDomain }) };
       const ua = str(formData.get("userAgent"));
       next.auditSchedule = schedule as ProjectSettings["auditSchedule"];
       next.auditPageLimit = limit;
       next.crawlDelayMs = delay;
       next.includePatterns = include.map(normalizePattern);
       next.excludePatterns = exclude.map(normalizePattern);
+      next.skipLinkDomains = [...new Set(skip.map(normalizeDomain))];
       next.userAgent = (USER_AGENT_MODES as readonly string[]).includes(ua) ? (ua as ProjectSettings["userAgent"]) : "bot";
       break;
     }

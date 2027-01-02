@@ -834,7 +834,7 @@ async function storeAudit(
   const diff = previous ? auditDiff({ id: previous.id, score: previous.score, keys: previous.keys }, keys) : null;
   // About 2.2 s per page with the default crawl settings, then a few seconds of analysis.
   const finishedMs = startedMs + pages.length * 2200 + 9000;
-  const settings: AuditSettingsJson = { startUrl, pageLimit: 500, maxDepth: 10, crawlDelayMs: 0, includePatterns: [], excludePatterns: [], userAgent: "bot", site: facts };
+  const settings: AuditSettingsJson = { startUrl, pageLimit: 500, maxDepth: 10, crawlDelayMs: 0, includePatterns: [], excludePatterns: [], skipLinkDomains: DEFAULT_PROJECT_SETTINGS.skipLinkDomains, userAgent: "bot", site: facts };
   const iso = (ms: number) => new Date(ms).toISOString();
   const res = await trx
     .insertInto("audits")

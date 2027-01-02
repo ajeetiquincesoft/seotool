@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { hostMatches } from "@/seo/normalize";
 
 /** URL helpers of the crawler: normalisation, same-site tests and hashes. */
 
@@ -36,6 +37,16 @@ export function isSameSite(url: string | URL, host: string): boolean {
   try {
     const u = typeof url === "string" ? new URL(url) : url;
     return bareHost(u.hostname) === bareHost(host);
+  } catch {
+    return false;
+  }
+}
+
+/** False for external links to a site the project doesn't want checked ("linkedin.com" covers its subdomains too). */
+export function shouldCheckLink(url: string, skipDomains: string[]): boolean {
+  try {
+    const { hostname } = new URL(url);
+    return !skipDomains.some((d) => hostMatches(hostname, d));
   } catch {
     return false;
   }

@@ -2,7 +2,7 @@ import "server-only";
 import type { Kysely } from "kysely";
 import { now } from "@/lib/db";
 import type { AuditPage, Database } from "@/lib/db/schema";
-import { int, parseJson, str } from "@/seo/normalize";
+import { DEFAULT_SKIP_LINK_DOMAINS, int, parseJson, str } from "@/seo/normalize";
 import type { AuditSummary, UserAgentMode } from "@/seo/types";
 import type { AuditSettingsJson, CrawledPage, SiteFacts } from "./types";
 import { urlHash } from "./url";
@@ -36,6 +36,7 @@ export function readAuditSettings(text: string): AuditSettingsJson {
     crawlDelayMs: int(o.crawlDelayMs, 0, 0, 10_000),
     includePatterns: strList(o.includePatterns),
     excludePatterns: strList(o.excludePatterns),
+    skipLinkDomains: o.skipLinkDomains === undefined ? [...DEFAULT_SKIP_LINK_DOMAINS] : strList(o.skipLinkDomains),
     userAgent: ua,
   };
   if (o.site && typeof o.site === "object") settings.site = o.site as SiteFacts;
